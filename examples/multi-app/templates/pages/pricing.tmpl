@@ -30,4 +30,15 @@
     <div id="pricing_summary">{{template "pricing_summary" .Outputs.pricing_summary}}</div>
   </div>
 </div>
+
+<details class="pulse-card mt-5">
+  <summary class="pulse-card-title" style="cursor:pointer;">
+    Reactive Dependency Graph ({{len .Graph.Nodes}} nodes · {{len .Graph.Edges}} edges)
+  </summary>
+  <div class="pulse-chart-wrap mt-3 mb-2">{{.GraphSVG}}</div>
+  <details>
+    <summary class="is-size-7 has-text-grey" style="cursor:pointer;">Raw Mermaid source</summary>
+    <pre class="pulse-graph-pre mt-2">{{.Mermaid}}</pre>
+  </details>
+</details>
 {{end}}
