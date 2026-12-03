@@ -3,7 +3,7 @@ package app
 import (
 	"strings"
 
-	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/MegacoderKim/pulse/reactive"
 )
 
 // Namespace scopes input names, computed IDs, and output target IDs with a

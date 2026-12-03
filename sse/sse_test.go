@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/harrisonkimani/pulse/sse"
+	"github.com/MegacoderKim/pulse/sse"
 )
 
 func TestWriteEventMultiLineAndSanitization(t *testing.T) {

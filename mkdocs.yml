@@ -1,8 +1,9 @@
 site_name: Pulse
+site_url: https://megacoderkim.github.io/pulse/
 site_description: Go-native reactive web apps with server-rendered HTML, HTMX, and Bulma.
 site_author: Harrison Kimani
-repo_name: harrisonkimani/pulse
-repo_url: https://github.com/harrisonkimani/pulse
+repo_name: MegacoderKim/pulse
+repo_url: https://github.com/MegacoderKim/pulse
 
 theme:
   name: material

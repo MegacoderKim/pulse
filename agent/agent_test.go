@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/harrisonkimani/pulse/agent"
-	"github.com/harrisonkimani/pulse/app"
-	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/MegacoderKim/pulse/agent"
+	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/reactive"
 )
 
 func sampleManifest() app.AppManifest {

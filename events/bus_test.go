@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/harrisonkimani/pulse/events"
+	"github.com/MegacoderKim/pulse/events"
 )
 
 func TestMemoryBusPubSubWildcardHistoryAndUnsubscribe(t *testing.T) {

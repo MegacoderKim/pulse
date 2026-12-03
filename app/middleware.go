@@ -10,7 +10,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/harrisonkimani/pulse/telemetry"
+	"github.com/MegacoderKim/pulse/telemetry"
 )
 
 type ctxKey string

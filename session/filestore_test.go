@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/harrisonkimani/pulse/session"
+	"github.com/MegacoderKim/pulse/session"
 )
 
 func TestFileStorePersistenceExpiryAndSecurity(t *testing.T) {

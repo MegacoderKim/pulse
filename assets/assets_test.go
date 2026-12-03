@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/harrisonkimani/pulse/assets"
+	"github.com/MegacoderKim/pulse/assets"
 )
 
 func TestStaticFSEmbeddedFiles(t *testing.T) {

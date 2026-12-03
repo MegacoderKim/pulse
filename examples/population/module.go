@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 
-	"github.com/harrisonkimani/pulse/app"
-	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/reactive"
 )
 
 // Typed input schema definitions (app-scoped; mutable signals are per-session).

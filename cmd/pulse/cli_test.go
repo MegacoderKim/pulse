@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/harrisonkimani/pulse/app"
-	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/reactive"
 )
 
 func TestRunNewValidationAndScaffolding(t *testing.T) {
@@ -58,7 +58,7 @@ func TestRunNewValidationAndScaffolding(t *testing.T) {
 	goMod := string(goModBytes)
 	if !strings.Contains(goMod, "module example.com/demo") ||
 		!strings.Contains(goMod, "go 1.25") ||
-		!strings.Contains(goMod, "replace github.com/harrisonkimani/pulse =>") {
+		!strings.Contains(goMod, "replace github.com/MegacoderKim/pulse =>") {
 		t.Fatalf("unexpected go.mod:\n%s", goMod)
 	}
 

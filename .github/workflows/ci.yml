@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Go Test & Race (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Unit & Race Tests
+        run: go test -race -timeout=60s -count=1 -cover ./...
+
+      - name: Reactive Kernel Benchmark Smoke
+        run: go test -run=^$ -bench=. -benchtime=200ms -benchmem ./reactive/...
+
+      - name: Build CLI & All 5 Examples
+        run: |
+          go build ./cmd/pulse
+          go build ./examples/population
+          go build ./examples/task-stream
+          go build ./examples/csv-explorer
+          go build ./examples/incident-console
+          go build ./examples/multi-app
+
+  docs-check:
+    name: MkDocs Strict Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install MkDocs Material
+        run: pip install -r docs/requirements.txt
+
+      - name: Build Docs Strictly
+        run: mkdocs build --strict

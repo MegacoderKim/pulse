@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/MegacoderKim/pulse/reactive"
 )
 
 // TestUpdateResult summarizes a browserless reactive input mutation, including

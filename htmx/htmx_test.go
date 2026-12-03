@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/harrisonkimani/pulse/htmx"
+	"github.com/MegacoderKim/pulse/htmx"
 )
 
 func TestHTMXRequestAndRedirect(t *testing.T) {

@@ -9,9 +9,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/harrisonkimani/pulse/events"
-	"github.com/harrisonkimani/pulse/htmx"
-	"github.com/harrisonkimani/pulse/session"
+	"github.com/MegacoderKim/pulse/events"
+	"github.com/MegacoderKim/pulse/htmx"
+	"github.com/MegacoderKim/pulse/session"
 )
 
 // ActionContext is passed to named server Actions (Pulse's Go-idiomatic

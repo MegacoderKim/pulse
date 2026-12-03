@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/harrisonkimani/pulse/app"
-	"github.com/harrisonkimani/pulse/render"
+	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/render"
 )
 
 //go:embed templates/*

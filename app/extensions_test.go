@@ -10,11 +10,11 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/harrisonkimani/pulse/app"
-	"github.com/harrisonkimani/pulse/events"
-	"github.com/harrisonkimani/pulse/reactive"
-	"github.com/harrisonkimani/pulse/render"
-	"github.com/harrisonkimani/pulse/telemetry"
+	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/events"
+	"github.com/MegacoderKim/pulse/reactive"
+	"github.com/MegacoderKim/pulse/render"
+	"github.com/MegacoderKim/pulse/telemetry"
 )
 
 func TestActionsAuthNamespacesBookmarkAndTelemetry(t *testing.T) {

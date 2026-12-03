@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/MegacoderKim/pulse/reactive"
 )
 
 func TestDiamondGlitchFree(t *testing.T) {

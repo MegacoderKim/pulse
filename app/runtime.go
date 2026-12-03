@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/MegacoderKim/pulse/reactive"
 )
 
 // signalSetter is the type-erased mutator stored inside Runtime so HTTP input

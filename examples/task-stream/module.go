@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/harrisonkimani/pulse/app"
-	"github.com/harrisonkimani/pulse/reactive"
-	"github.com/harrisonkimani/pulse/sse"
+	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/reactive"
+	"github.com/MegacoderKim/pulse/sse"
 )
 
 var (

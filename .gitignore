@@ -8,6 +8,8 @@
 *.out
 /pulse
 /population
+/bin/
+/dist/
 
 # Coverage & profiling
 coverage.txt

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/harrisonkimani/pulse/app"
+	"github.com/MegacoderKim/pulse/app"
 )
 
 func runInspect(args []string) error {

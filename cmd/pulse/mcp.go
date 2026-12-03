@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/harrisonkimani/pulse/agent"
-	"github.com/harrisonkimani/pulse/app"
+	"github.com/MegacoderKim/pulse/agent"
+	"github.com/MegacoderKim/pulse/app"
 )
 
 func runMCP(args []string) error {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"sort"
 
-	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/MegacoderKim/pulse/reactive"
 )
 
 // AppManifest is a typed, JSON-serializable structural description of a Pulse

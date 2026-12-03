@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/harrisonkimani/pulse/app"
+	"github.com/MegacoderKim/pulse/app"
 )
 
 var (

@@ -10,6 +10,15 @@ Pulse ships with **5 complete, race-tested example applications** covering dashb
 | **4. Incident Ops Console** (`examples/incident-console`) | `:8083` | `go run ./examples/incident-console --dev` | Anvil-style RBAC Actions (`viewer` / `operator` / `admin`), live `events.Bus` audit feed, `app.Namespace` multi-region SLA cards, `/metrics` |
 | **5. Multi-App Suite** (`examples/multi-app`) | `:8084` | `go run ./examples/multi-app --dev` | Two Pulse apps mounted under `/pricing/` & `/capacity/`, durable `session.FileStore`, URL query bookmarking, shared Prometheus `/metrics` |
 
+## Run All 5 Locally (No Docker)
+
+```bash
+make examples
+# or: ./scripts/run-examples.sh
+```
+
+This launches all 5 examples concurrently on ports `8080`–`8084` and stops all of them cleanly on `Ctrl-C`.
+
 ## Run Every Example Test Suite
 
 ```bash

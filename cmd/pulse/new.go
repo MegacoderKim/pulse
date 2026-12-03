@@ -61,7 +61,7 @@ func runNew(args []string) error {
 			return err
 		}
 		reqVersion = "v0.0.0"
-		replaceLine = fmt.Sprintf("\nreplace github.com/harrisonkimani/pulse => %s\n", absPulse)
+		replaceLine = fmt.Sprintf("\nreplace github.com/MegacoderKim/pulse => %s\n", absPulse)
 	}
 
 	files := map[string]string{
@@ -69,7 +69,7 @@ func runNew(args []string) error {
 
 go 1.25
 
-require github.com/harrisonkimani/pulse %s
+require github.com/MegacoderKim/pulse %s
 %s`, mod, reqVersion, replaceLine),
 
 		"main.go": fmt.Sprintf(`package main
@@ -83,9 +83,9 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/harrisonkimani/pulse/app"
-	"github.com/harrisonkimani/pulse/reactive"
-	"github.com/harrisonkimani/pulse/render"
+	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/reactive"
+	"github.com/MegacoderKim/pulse/render"
 )
 
 //go:embed templates/*

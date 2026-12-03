@@ -9,7 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/harrisonkimani/pulse/render"
+	"github.com/MegacoderKim/pulse/render"
 )
 
 func TestTemplateRendererPageAndFragment(t *testing.T) {

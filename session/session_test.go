@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/harrisonkimani/pulse/session"
+	"github.com/MegacoderKim/pulse/session"
 )
 
 func TestMemoryStoreLifecycleAndExpiry(t *testing.T) {

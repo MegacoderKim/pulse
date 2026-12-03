@@ -9,10 +9,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/harrisonkimani/pulse/app"
-	"github.com/harrisonkimani/pulse/reactive"
-	"github.com/harrisonkimani/pulse/render"
-	"github.com/harrisonkimani/pulse/sse"
+	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/reactive"
+	"github.com/MegacoderKim/pulse/render"
+	"github.com/MegacoderKim/pulse/sse"
 )
 
 //go:embed templates/*

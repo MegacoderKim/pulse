@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/harrisonkimani/pulse/telemetry"
+	"github.com/MegacoderKim/pulse/telemetry"
 )
 
 func TestCollectorMetricsAndSpans(t *testing.T) {
