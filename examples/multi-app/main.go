@@ -36,7 +36,9 @@ func buildSuite(storeDir string, devMode bool) (http.Handler, func() error, erro
 	}
 
 	col := telemetry.NewCollector(nil)
-	codec := session.NewCookieCodec([]byte("pulse-multi-app-dev-secret-key-32"))
+	// Read shared HMAC signing key from PULSE_COOKIE_SECRET; falls back to a
+	// cryptographic random ephemeral key when unset (no hardcoded literal secret).
+	codec := session.NewCookieCodec([]byte(os.Getenv("PULSE_COOKIE_SECRET")))
 
 	pricingStore, err := session.NewFileStore(filepath.Join(storeDir, "pricing"))
 	if err != nil {

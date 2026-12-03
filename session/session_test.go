@@ -209,3 +209,33 @@ func TestCookieCodecEdgeCasesAndClear(t *testing.T) {
 		t.Fatalf("unexpected Clear cookie: %+v", cookies)
 	}
 }
+
+func TestCookieCodecKeyRotationAndAutoSecure(t *testing.T) {
+	oldKey := []byte("old-signing-secret-key-00000001")
+	newKey := []byte("new-signing-secret-key-00000002")
+
+	oldCodec := session.NewCookieCodec(oldKey)
+	signedOld := oldCodec.Sign("sess-rotate-1")
+
+	rotatedCodec := session.NewCookieCodec(newKey)
+	rotatedCodec.PreviousSecrets = [][]byte{oldKey}
+
+	// Old cookie verifies seamlessly under rotated codec.
+	if id, err := rotatedCodec.Verify(signedOld); err != nil || id != "sess-rotate-1" {
+		t.Fatalf("expected old cookie to verify after rotation, got id=%q err=%v", id, err)
+	}
+
+	// WriteForRequest sets Secure:true when X-Forwarded-Proto: https.
+	reqHTTPS := httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
+	reqHTTPS.Header.Set("X-Forwarded-Proto", "https")
+	rec := httptest.NewRecorder()
+	rotatedCodec.WriteForRequest(rec, reqHTTPS, "sess-rotate-1")
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly {
+		t.Fatalf("expected Secure+HttpOnly cookie over HTTPS, got %+v", cookies)
+	}
+	// Fresh cookie is signed with newKey (oldCodec must reject it).
+	if _, err := oldCodec.Verify(cookies[0].Value); err == nil {
+		t.Fatalf("re-signed cookie should use newKey, not oldKey")
+	}
+}

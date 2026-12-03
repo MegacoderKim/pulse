@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -176,7 +177,15 @@ func (m *IncidentModule) Mount(a *app.App) error {
 		if role != "viewer" && role != "operator" && role != "admin" {
 			role = "operator"
 		}
-		http.SetCookie(w, &http.Cookie{Name: "pulse_demo_role", Value: role, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		_, _ = a.RotateSession(w, r)
+		http.SetCookie(w, &http.Cookie{
+			Name:     "pulse_demo_role",
+			Value:    role,
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+			SameSite: http.SameSiteLaxMode,
+		})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	}))
 	return nil

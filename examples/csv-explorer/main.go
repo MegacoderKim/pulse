@@ -58,10 +58,11 @@ func (m *CSVExplorerModule) Mount(a *app.App) error {
 		})
 	})
 
-	// Multipart CSV file upload Action (2MB cap).
+	// Multipart CSV file upload Action (hard 2 MiB MaxBytesReader body cap).
 	a.RegisterAction(app.ActionDef{
-		Name:        "upload_csv",
-		Description: "Parse an uploaded CSV file into this session's dataset and refresh all views",
+		Name:         "upload_csv",
+		Description:  "Parse an uploaded CSV file into this session's dataset and refresh all views",
+		MaxBodyBytes: 2 << 20,
 		Handler: func(ac *app.ActionContext) error {
 			if err := ac.Request.ParseMultipartForm(2 << 20); err != nil {
 				return fmt.Errorf("failed parsing upload: %w", err)

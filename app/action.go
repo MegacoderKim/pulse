@@ -62,6 +62,9 @@ type ActionDef struct {
 	Name         string
 	Description  string
 	RequiredRole string
+	// MaxBodyBytes overrides App.Config.MaxBodyBytes for this action (for
+	// example, allowing a 5 MiB CSV file upload while keeping normal inputs at 1 MiB).
+	MaxBodyBytes int64
 	Handler      func(ac *ActionContext) error
 }
 
@@ -114,7 +117,25 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	_ = r.ParseForm()
+	maxBytes := a.cfg.MaxBodyBytes
+	if def.MaxBodyBytes > 0 {
+		maxBytes = def.MaxBodyBytes
+	}
+	if maxBytes > 0 && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	}
+	// Only parse URL-encoded form automatically; multipart uploads parse inside
+	// their own handler so MaxBytesReader protects the raw multipart stream.
+	if ct := r.Header.Get("Content-Type"); ct == "" || !isMultipart(ct) {
+		if err := r.ParseForm(); err != nil {
+			if isMaxBytesErr(err) {
+				a.writeToastError(w, http.StatusRequestEntityTooLarge, "Request payload exceeds size limit")
+				return
+			}
+			a.writeToastError(w, http.StatusBadRequest, "Malformed form payload")
+			return
+		}
+	}
 	rt, err := a.resolveSession(w, r.WithContext(ctx))
 	if err != nil {
 		a.writeServerError(w, r, err)
@@ -137,6 +158,10 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 		rt.mu.Unlock()
 		if a.cfg.Telemetry != nil {
 			a.cfg.Telemetry.RecordAction(name, time.Since(start), actErr)
+		}
+		if isMaxBytesErr(actErr) {
+			a.writeToastError(w, http.StatusRequestEntityTooLarge, "Uploaded payload exceeds size limit")
+			return
 		}
 		a.writeToastError(w, http.StatusUnprocessableEntity, actErr.Error())
 		return
@@ -177,7 +202,11 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	snap := &session.Snapshot{ID: rt.SessionID, Values: rt.Values()}
+	snap := &session.Snapshot{
+		ID:          rt.SessionID,
+		PrincipalID: principalID(principal),
+		Values:      rt.Values(),
+	}
 	rt.mu.Unlock()
 
 	if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {

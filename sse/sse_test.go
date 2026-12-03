@@ -74,3 +74,36 @@ func TestBrokerPublishServeTopicAndHeartbeat(t *testing.T) {
 		t.Fatalf("unexpected Content-Type: %q", ct)
 	}
 }
+
+func TestBrokerConnectionCapsRejectFlood(t *testing.T) {
+	broker := sse.NewBroker(sse.WithMaxClients(2), sse.WithMaxPerTopic(1))
+
+	_, unsub1, err := broker.TrySubscribe("topic-a")
+	if err != nil {
+		t.Fatalf("first subscribe failed: %v", err)
+	}
+	defer unsub1()
+
+	// Second subscriber on same topic rejected by MaxPerTopic=1 -> HTTP 429 on ServeTopic.
+	rec429 := httptest.NewRecorder()
+	broker.ServeTopic(rec429, httptest.NewRequest(http.MethodGet, "/events", nil), "topic-a", nil)
+	if rec429.Code != http.StatusTooManyRequests || rec429.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 on per-topic cap, got %d", rec429.Code)
+	}
+
+	// Different topic allowed up to MaxClients=2.
+	_, unsub2, err := broker.TrySubscribe("topic-b")
+	if err != nil {
+		t.Fatalf("second topic failed: %v", err)
+	}
+	defer unsub2()
+
+	if broker.TotalSubscribers() != 2 {
+		t.Fatalf("expected TotalSubscribers=2, got %d", broker.TotalSubscribers())
+	}
+
+	// Third global subscriber rejected by MaxClients=2.
+	if _, _, err := broker.TrySubscribe("topic-c"); err != sse.ErrTooManyClients {
+		t.Fatalf("expected ErrTooManyClients on global cap, got %v", err)
+	}
+}

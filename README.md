@@ -1,6 +1,7 @@
 # ⚡ Pulse
 
 [![CI](https://github.com/MegacoderKim/pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/MegacoderKim/pulse/actions/workflows/ci.yml)
+[![Security](https://github.com/MegacoderKim/pulse/actions/workflows/security.yml/badge.svg)](https://github.com/MegacoderKim/pulse/actions/workflows/security.yml)
 [![Docs](https://github.com/MegacoderKim/pulse/actions/workflows/docs.yml/badge.svg)](https://megacoderkim.github.io/pulse/)
 [![Go Reference](https://pkg.go.dev/badge/github.com/MegacoderKim/pulse.svg)](https://pkg.go.dev/github.com/MegacoderKim/pulse)
 [![License: MIT](https://img.shields.io/badge/License-MIT-indigo.svg)](LICENSE)

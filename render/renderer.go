@@ -40,6 +40,11 @@ type Config struct {
 	BaseTemplateName string
 	// Funcs registers additional application template helpers.
 	Funcs template.FuncMap
+	// AllowUnsafeHTML opts into exposing the raw `safeHTML` template helper.
+	// Disabled by default so templates cannot accidentally bypass Go's HTML
+	// auto-escaping on untrusted input; typed template.HTML values (such as
+	// charts.* SVG output and reactive.Graph.SVG()) render natively without it.
+	AllowUnsafeHTML bool
 	// Reload re-parses templates from FS on every render (ideal for pulse dev).
 	Reload bool
 }
@@ -72,6 +77,11 @@ func NewTemplateRenderer(cfg Config) (*TemplateRenderer, error) {
 	}
 
 	fm := DefaultFuncMap()
+	if cfg.AllowUnsafeHTML {
+		fm["safeHTML"] = func(s string) template.HTML {
+			return template.HTML(s)
+		}
+	}
 	for k, v := range cfg.Funcs {
 		fm[k] = v
 	}
@@ -207,9 +217,6 @@ func DefaultFuncMap() template.FuncMap {
 			default:
 				return fmt.Sprintf("%.0f", v)
 			}
-		},
-		"safeHTML": func(s string) template.HTML {
-			return template.HTML(s)
 		},
 		"toJSON": func(v any) string {
 			b, err := json.MarshalIndent(v, "", "  ")

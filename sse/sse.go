@@ -4,6 +4,7 @@
 package sse
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,10 @@ import (
 	"sync"
 	"time"
 )
+
+// ErrTooManyClients is returned when the Broker's global or per-topic active
+// SSE stream cap is reached (defends against slowloris/FD exhaustion).
+var ErrTooManyClients = errors.New("sse: too many concurrent subscribers")
 
 // Event represents a single W3C Server-Sent Event frame.
 type Event struct {
@@ -57,6 +62,9 @@ func sanitizeHeaderLine(s string) string {
 type Broker struct {
 	mu                sync.RWMutex
 	clients           map[string]map[chan Event]struct{}
+	totalClients      int
+	maxClients        int
+	maxPerTopic       int
 	bufferSize        int
 	heartbeatInterval time.Duration
 }
@@ -82,10 +90,32 @@ func WithHeartbeat(d time.Duration) Option {
 	}
 }
 
-// NewBroker constructs a ready-to-use SSE Broker.
+// WithMaxClients sets the maximum concurrent SSE streams across all topics
+// (default: 1000).
+func WithMaxClients(n int) Option {
+	return func(b *Broker) {
+		if n > 0 {
+			b.maxClients = n
+		}
+	}
+}
+
+// WithMaxPerTopic sets the maximum concurrent SSE streams watching any single
+// topic/session (default: 16).
+func WithMaxPerTopic(n int) Option {
+	return func(b *Broker) {
+		if n > 0 {
+			b.maxPerTopic = n
+		}
+	}
+}
+
+// NewBroker constructs a ready-to-use SSE Broker with safe default stream caps.
 func NewBroker(opts ...Option) *Broker {
 	b := &Broker{
 		clients:           make(map[string]map[chan Event]struct{}),
+		maxClients:        1000,
+		maxPerTopic:       16,
 		bufferSize:        16,
 		heartbeatInterval: 15 * time.Second,
 	}
@@ -95,15 +125,24 @@ func NewBroker(opts ...Option) *Broker {
 	return b
 }
 
-// Subscribe attaches a receiver channel to topic and returns an unsubscribe
-// function that cleans up and closes the channel safely.
-func (b *Broker) Subscribe(topic string) (<-chan Event, func()) {
-	ch := make(chan Event, b.bufferSize)
+// TrySubscribe attaches a receiver channel to topic unless global or per-topic
+// connection caps would be exceeded.
+func (b *Broker) TrySubscribe(topic string) (<-chan Event, func(), error) {
 	b.mu.Lock()
+	if b.maxClients > 0 && b.totalClients >= b.maxClients {
+		b.mu.Unlock()
+		return nil, nil, ErrTooManyClients
+	}
+	if b.maxPerTopic > 0 && len(b.clients[topic]) >= b.maxPerTopic {
+		b.mu.Unlock()
+		return nil, nil, ErrTooManyClients
+	}
+	ch := make(chan Event, b.bufferSize)
 	if b.clients[topic] == nil {
 		b.clients[topic] = make(map[chan Event]struct{})
 	}
 	b.clients[topic][ch] = struct{}{}
+	b.totalClients++
 	b.mu.Unlock()
 
 	var once sync.Once
@@ -111,7 +150,10 @@ func (b *Broker) Subscribe(topic string) (<-chan Event, func()) {
 		once.Do(func() {
 			b.mu.Lock()
 			if set, ok := b.clients[topic]; ok {
-				delete(set, ch)
+				if _, present := set[ch]; present {
+					delete(set, ch)
+					b.totalClients--
+				}
 				if len(set) == 0 {
 					delete(b.clients, topic)
 				}
@@ -120,7 +162,26 @@ func (b *Broker) Subscribe(topic string) (<-chan Event, func()) {
 			close(ch)
 		})
 	}
+	return ch, unsub, nil
+}
+
+// Subscribe attaches a receiver channel to topic (ignoring caps for internal
+// callers/tests; HTTP endpoints use TrySubscribe via ServeTopic).
+func (b *Broker) Subscribe(topic string) (<-chan Event, func()) {
+	ch, unsub, err := b.TrySubscribe(topic)
+	if err != nil {
+		closed := make(chan Event)
+		close(closed)
+		return closed, func() {}
+	}
 	return ch, unsub
+}
+
+// TotalSubscribers reports the total active streams across all topics.
+func (b *Broker) TotalSubscribers() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.totalClients
 }
 
 // Publish non-blockingly delivers e to all subscribers on topic. Slow clients
@@ -156,13 +217,18 @@ func (b *Broker) ServeTopic(w http.ResponseWriter, r *http.Request, topic string
 		return
 	}
 
+	ch, unsub, err := b.TrySubscribe(topic)
+	if err != nil {
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "too many active SSE streams", http.StatusTooManyRequests)
+		return
+	}
+	defer unsub()
+
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-
-	ch, unsub := b.Subscribe(topic)
-	defer unsub()
 
 	if initial != nil {
 		_ = WriteEvent(w, *initial)

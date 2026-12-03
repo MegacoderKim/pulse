@@ -20,10 +20,10 @@
       <div class="navbar-menu is-active">
         <div class="navbar-end">
           <div class="navbar-item">
-            <form method="post" action="/demo-role" class="is-flex is-align-items-center" style="gap:0.4rem;">
+            <form id="demo-role-form" method="post" action="/demo-role" class="is-flex is-align-items-center" style="gap:0.4rem;">
               <span class="is-size-7 has-text-grey">Demo Role:</span>
               <div class="select is-small">
-                <select name="role" onchange="this.form.submit()">
+                <select id="demo-role-select" name="role">
                   <option value="viewer" {{if and .Principal (eq (index .Principal.Roles 0) "viewer")}}selected{{end}}>viewer (read-only)</option>
                   <option value="operator" {{if and .Principal (eq (index .Principal.Roles 0) "operator")}}selected{{end}}>operator (can ack)</option>
                   <option value="admin" {{if and .Principal (eq (index .Principal.Roles 0) "admin")}}selected{{end}}>admin (can resolve)</option>
@@ -44,13 +44,13 @@
       {{template "content" .}}
     </div>
   </main>
-  <script>
-    document.addEventListener("htmx:beforeSwap", function(e) {
-      if (e.detail.xhr.status === 401 || e.detail.xhr.status === 403 || e.detail.xhr.status === 422) {
-        e.detail.shouldSwap = true;
-        e.detail.isError = false;
+  <script nonce="{{.CSPNonce}}">
+    (function() {
+      var sel = document.getElementById("demo-role-select");
+      if (sel && sel.form) {
+        sel.addEventListener("change", function() { sel.form.submit(); });
       }
-    });
+    })();
   </script>
 </body>
 </html>{{end}}

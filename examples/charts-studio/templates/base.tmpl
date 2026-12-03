@@ -37,7 +37,7 @@
       {{template "content" .}}
     </div>
   </main>
-  <script>
+  <script nonce="{{.CSPNonce}}">
     document.body.addEventListener("pulse:updated", function(evt) {
       var t = evt.detail;
       var pill = document.getElementById("pulse-trace-pill");

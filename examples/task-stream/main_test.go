@@ -81,3 +81,40 @@ func TestTaskStreamSimulationAndSSE(t *testing.T) {
 
 	_ = context.Background()
 }
+
+func TestTaskStreamSSEBlocksCrossSessionIDOR(t *testing.T) {
+	a, _, err := buildApp(false, 2*time.Millisecond)
+	if err != nil {
+		t.Fatalf("buildApp: %v", err)
+	}
+	defer a.Close()
+
+	h := a.Handler()
+
+	// Alice gets her session.
+	recA := httptest.NewRecorder()
+	h.ServeHTTP(recA, httptest.NewRequest(http.MethodGet, "/", nil))
+	cookieA := recA.Result().Cookies()[0]
+	sidA := strings.Split(cookieA.Value, ".")[0]
+
+	// Bob gets a different session.
+	recB := httptest.NewRecorder()
+	h.ServeHTTP(recB, httptest.NewRequest(http.MethodGet, "/", nil))
+	cookieB := recB.Result().Cookies()[0]
+
+	// Unauthenticated request to Alice's SSE stream -> 403 Forbidden.
+	recNoAuth := httptest.NewRecorder()
+	h.ServeHTTP(recNoAuth, httptest.NewRequest(http.MethodGet, "/events/"+sidA, nil))
+	if recNoAuth.Code != http.StatusForbidden {
+		t.Fatalf("unauthenticated SSE access expected 403, got %d", recNoAuth.Code)
+	}
+
+	// Bob attempting to subscribe to Alice's SSE stream -> 403 Forbidden.
+	reqIDOR := httptest.NewRequest(http.MethodGet, "/events/"+sidA, nil)
+	reqIDOR.AddCookie(cookieB)
+	recIDOR := httptest.NewRecorder()
+	h.ServeHTTP(recIDOR, reqIDOR)
+	if recIDOR.Code != http.StatusForbidden {
+		t.Fatalf("cross-session SSE IDOR expected 403, got %d", recIDOR.Code)
+	}
+}

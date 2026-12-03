@@ -123,3 +123,35 @@ func TestHTMXAllRequestAndResponseHelpers(t *testing.T) {
 		t.Fatalf("WrapOOB defaults = %q, want %q", got, want)
 	}
 }
+
+func TestSafeRedirectOpenRedirectDefense(t *testing.T) {
+	safe := []string{"/", "/dashboard", "/pricing/?seats=25&tier=pro", "/items/42#details"}
+	for _, u := range safe {
+		if !htmx.IsSafeRedirectURL(u) {
+			t.Fatalf("expected %q to be safe", u)
+		}
+	}
+
+	unsafe := []string{
+		"",
+		"//evil.example/phish",
+		`/\evil.example`,
+		"https://evil.example",
+		"http://evil.example",
+		"javascript:alert(1)",
+		"/ok\r\nSet-Cookie: pwn=1",
+		"relative/no-slash",
+	}
+	for _, u := range unsafe {
+		if htmx.IsSafeRedirectURL(u) {
+			t.Fatalf("expected %q to be REJECTED as unsafe", u)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/login", nil)
+		req.Header.Set("HX-Request", "true")
+		rec := httptest.NewRecorder()
+		htmx.SafeRedirect(rec, req, u, "/safe-home", http.StatusSeeOther)
+		if got := rec.Header().Get("HX-Redirect"); got != "/safe-home" {
+			t.Fatalf("SafeRedirect(%q) = %q, want /safe-home", u, got)
+		}
+	}
+}

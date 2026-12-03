@@ -32,7 +32,7 @@
       {{template "content" .}}
     </div>
   </main>
-  <script>
+  <script nonce="{{.CSPNonce}}">
     (function() {
       var es = new EventSource("/events/{{.SessionID}}");
       es.addEventListener("status", function(e) {

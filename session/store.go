@@ -21,11 +21,12 @@ var ErrNotFound = errors.New("session: not found")
 
 // Snapshot is the serializable state of a single user session.
 type Snapshot struct {
-	ID        string         `json:"id"`
-	Values    map[string]any `json:"values"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	ExpiresAt time.Time      `json:"expires_at"`
+	ID          string         `json:"id"`
+	PrincipalID string         `json:"principal_id,omitempty"`
+	Values      map[string]any `json:"values"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	ExpiresAt   time.Time      `json:"expires_at"`
 }
 
 // Clone returns a shallow-value copy of Snapshot with an independent Values map.

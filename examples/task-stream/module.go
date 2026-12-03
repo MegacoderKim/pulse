@@ -171,6 +171,11 @@ func (m *TaskStreamModule) Mount(a *app.App) error {
 	a.Handle("GET", "/events/{sid}", "Server-Sent Events progress stream for background simulation tasks",
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			sid := r.PathValue("sid")
+			callerSID, err := a.VerifySession(r)
+			if err != nil || callerSID == "" || callerSID != sid {
+				http.Error(w, "Forbidden: SSE stream belongs to another session", http.StatusForbidden)
+				return
+			}
 			m.broker.ServeTopic(w, r, sid, &sse.Event{
 				Name: "status",
 				Data: `<span class="tag is-light">Connected · Ready</span>`,

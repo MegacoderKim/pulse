@@ -55,15 +55,7 @@
     </div>
   </main>
 
-  <script>
-    // Allow HTMX to swap HTTP 422 validation error fragments cleanly (RFC-001 §7.1).
-    document.addEventListener("htmx:beforeSwap", function(evt) {
-      if (evt.detail.xhr.status === 422) {
-        evt.detail.shouldSwap = true;
-        evt.detail.isError = false;
-      }
-    });
-
+  <script nonce="{{.CSPNonce}}">
     // Display live reactive graph execution trace from Pulse's HX-Trigger header.
     document.body.addEventListener("pulse:updated", function(evt) {
       var trace = evt.detail;

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 )
 
 // Request header inspection helpers.
@@ -56,6 +58,41 @@ func Redirect(w http.ResponseWriter, r *http.Request, url string, fallbackStatus
 		return
 	}
 	http.Redirect(w, r, url, fallbackStatus)
+}
+
+// IsSafeRedirectURL reports whether target is a safe same-origin relative path.
+// It rejects protocol-relative URLs ("//evil.com"), backslash tricks ("/\evil.com"),
+// explicit schemes ("https://...", "javascript:..."), and control characters.
+func IsSafeRedirectURL(target string) bool {
+	if target == "" || !strings.HasPrefix(target, "/") {
+		return false
+	}
+	if strings.HasPrefix(target, "//") || strings.HasPrefix(target, `/\`) {
+		return false
+	}
+	for i := 0; i < len(target); i++ {
+		if target[i] < 0x20 || target[i] == 0x7f || target[i] == '\\' {
+			return false
+		}
+	}
+	u, err := url.Parse(target)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return false
+	}
+	return true
+}
+
+// SafeRedirect validates target with IsSafeRedirectURL before issuing Redirect,
+// falling back to fallback (or "/") to prevent open-redirect vulnerabilities.
+func SafeRedirect(w http.ResponseWriter, r *http.Request, target, fallback string, fallbackStatus int) {
+	if !IsSafeRedirectURL(target) {
+		if IsSafeRedirectURL(fallback) {
+			target = fallback
+		} else {
+			target = "/"
+		}
+	}
+	Redirect(w, r, target, fallbackStatus)
 }
 
 // Refresh asks HTMX to perform a full-page refresh.

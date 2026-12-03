@@ -2,7 +2,6 @@ package render_test
 
 import (
 	"context"
-	"html/template"
 	"os"
 	"path/filepath"
 	"strings"
@@ -198,8 +197,24 @@ func TestDefaultFuncMapHelpers(t *testing.T) {
 		}
 	}
 
-	if got := string(fm["safeHTML"].(func(string) template.HTML)("<b>hi</b>")); got != "<b>hi</b>" {
-		t.Fatalf("safeHTML = %q", got)
+	if _, exists := fm["safeHTML"]; exists {
+		t.Fatalf("safeHTML must be opt-in (AllowUnsafeHTML: true), not present in DefaultFuncMap")
+	}
+
+	// Verify AllowUnsafeHTML: false rejects {{safeHTML .}}, while AllowUnsafeHTML: true enables it.
+	unsafeFS := fstest.MapFS{
+		"base.tmpl":       &fstest.MapFile{Data: []byte(`{{define "base"}}{{template "content" .}}{{end}}`)},
+		"pages/home.tmpl": &fstest.MapFile{Data: []byte(`{{define "content"}}{{safeHTML .}}{{end}}`)},
+	}
+	if _, err := render.NewTemplateRenderer(render.Config{FS: unsafeFS}); err == nil {
+		t.Fatalf("expected error parsing safeHTML when AllowUnsafeHTML is false")
+	}
+	rUnsafe, err := render.NewTemplateRenderer(render.Config{FS: unsafeFS, AllowUnsafeHTML: true})
+	if err != nil {
+		t.Fatalf("expected safeHTML to succeed with AllowUnsafeHTML=true: %v", err)
+	}
+	if out, err := rUnsafe.RenderPage(context.Background(), "home", "<b>ok</b>"); err != nil || string(out) != "<b>ok</b>" {
+		t.Fatalf("AllowUnsafeHTML render = %q err=%v", out, err)
 	}
 
 	toJSON := fm["toJSON"].(func(any) string)

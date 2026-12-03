@@ -24,29 +24,36 @@ import (
 	"github.com/MegacoderKim/pulse/htmx"
 	"github.com/MegacoderKim/pulse/reactive"
 	"github.com/MegacoderKim/pulse/render"
+	"github.com/MegacoderKim/pulse/security"
 	"github.com/MegacoderKim/pulse/session"
 	"github.com/MegacoderKim/pulse/telemetry"
 )
 
 // Config controls application-level behavior and infrastructure adapters.
 type Config struct {
-	Name            string
-	Version         string
-	Description     string
-	BasePath        string
-	IndexPage       string
-	Renderer        render.Renderer
-	SessionStore    session.Store
-	CookieCodec     *session.CookieCodec
-	EventBus        events.Bus
-	Telemetry       telemetry.Observer
-	Authenticator   Authenticator
-	Logger          *slog.Logger
-	DevMode         bool
-	EnableManifest  bool
-	BookmarkURL     bool
-	ShutdownTimeout time.Duration
-	RequestTimeout  time.Duration
+	Name              string
+	Version           string
+	Description       string
+	BasePath          string
+	IndexPage         string
+	Renderer          render.Renderer
+	SessionStore      session.Store
+	CookieCodec       *session.CookieCodec
+	EventBus          events.Bus
+	Telemetry         telemetry.Observer
+	Authenticator     Authenticator
+	SecurityHeaders   *security.HeadersConfig
+	RateLimiter       *security.RateLimiter
+	OpsRole           string
+	MaxBodyBytes      int64
+	MaxActiveRuntimes int
+	RuntimeIdleTTL    time.Duration
+	Logger            *slog.Logger
+	DevMode           bool
+	EnableManifest    bool
+	BookmarkURL       bool
+	ShutdownTimeout   time.Duration
+	RequestTimeout    time.Duration
 }
 
 // PageData is passed to the index page template on full-page renders.
@@ -58,6 +65,7 @@ type PageData struct {
 	DevMode     bool
 	SessionID   string
 	RequestID   string
+	CSPNonce    string
 	Principal   *Principal
 	Inputs      map[string]any
 	Outputs     map[string]any
@@ -75,6 +83,11 @@ type UpdateTrace struct {
 	DurationMicros     int64    `json:"duration_us"`
 }
 
+type cachedRuntime struct {
+	rt       *Runtime
+	lastUsed time.Time
+}
+
 // App is the top-level Pulse application combining modules, typed inputs,
 // per-session reactive runtimes, rendering, HTMX OOB updates, and HTTP ops.
 type App struct {
@@ -90,16 +103,16 @@ type App struct {
 	customMux     *http.ServeMux
 
 	rtMu     sync.RWMutex
-	runtimes map[string]*Runtime
+	runtimes map[string]*cachedRuntime
 }
 
-// New constructs a Pulse App with sensible stdlib defaults.
+// New constructs a Pulse App with secure stdlib defaults.
 func New(cfg Config) *App {
 	if cfg.Name == "" {
 		cfg.Name = "Pulse App"
 	}
 	if cfg.Version == "" {
-		cfg.Version = "0.1.0"
+		cfg.Version = "0.4.0"
 	}
 	if cfg.BasePath != "" {
 		cfg.BasePath = "/" + strings.Trim(cfg.BasePath, "/")
@@ -118,6 +131,19 @@ func New(cfg Config) *App {
 	}
 	if cfg.EventBus == nil {
 		cfg.EventBus = events.NewMemoryBus(100)
+	}
+	if cfg.SecurityHeaders == nil {
+		def := security.DefaultHeadersConfig()
+		cfg.SecurityHeaders = &def
+	}
+	if cfg.MaxBodyBytes <= 0 {
+		cfg.MaxBodyBytes = 1 << 20 // 1 MiB safe default
+	}
+	if cfg.MaxActiveRuntimes <= 0 {
+		cfg.MaxActiveRuntimes = 4096
+	}
+	if cfg.RuntimeIdleTTL <= 0 {
+		cfg.RuntimeIdleTTL = 30 * time.Minute
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -138,7 +164,7 @@ func New(cfg Config) *App {
 		inputs:    make(map[string]InputSpec),
 		actions:   make(map[string]ActionDef),
 		customMux: http.NewServeMux(),
-		runtimes:  make(map[string]*Runtime),
+		runtimes:  make(map[string]*cachedRuntime),
 	}
 }
 
@@ -241,10 +267,59 @@ func (a *App) newRuntime(snap *session.Snapshot) *Runtime {
 	return rt
 }
 
-// resolveSession loads or creates a session snapshot and returns its cached
-// (or freshly rehydrated) Runtime.
+// VerifySession verifies the incoming request's HMAC-signed session cookie and
+// returns its raw session ID. Use this in custom routes (such as SSE streams)
+// to prevent cross-session IDOR.
+func (a *App) VerifySession(r *http.Request) (string, error) {
+	return a.cfg.CookieCodec.Read(r)
+}
+
+// RotateSession issues a fresh session ID, migrates existing input state, binds
+// any authenticated Principal from r.Context(), deletes the old session, and
+// writes a newly signed cookie (defends against session fixation on login/role change).
+func (a *App) RotateSession(w http.ResponseWriter, r *http.Request) (string, error) {
+	ctx := r.Context()
+	oldSID, _ := a.cfg.CookieCodec.Read(r)
+
+	vals := make(map[string]any, len(a.inputs))
+	for name, spec := range a.inputs {
+		vals[name] = spec.DefaultAny()
+	}
+	if oldSID != "" {
+		if oldSnap, err := a.cfg.SessionStore.Load(ctx, oldSID); err == nil && oldSnap != nil {
+			for k, v := range oldSnap.Values {
+				vals[k] = v
+			}
+		}
+		_ = a.cfg.SessionStore.Delete(ctx, oldSID)
+		a.rtMu.Lock()
+		delete(a.runtimes, oldSID)
+		a.rtMu.Unlock()
+	}
+
+	newID, err := session.NewID()
+	if err != nil {
+		return "", err
+	}
+	snap := &session.Snapshot{
+		ID:          newID,
+		PrincipalID: principalID(PrincipalFromContext(ctx)),
+		Values:      vals,
+	}
+	if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
+		return "", err
+	}
+	a.cfg.CookieCodec.WriteForRequest(w, r, newID)
+	return newID, nil
+}
+
+// resolveSession loads or creates a session snapshot, enforces Principal
+// ownership & fixation rotation, and returns a bounded-cache Runtime.
 func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, error) {
 	ctx := r.Context()
+	principal := PrincipalFromContext(ctx)
+	curPID := principalID(principal)
+
 	sid, err := a.cfg.CookieCodec.Read(r)
 	var snap *session.Snapshot
 
@@ -252,6 +327,32 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 		snap, err = a.cfg.SessionStore.Load(ctx, sid)
 		if err != nil && !errors.Is(err, session.ErrNotFound) {
 			return nil, err
+		}
+		if snap != nil {
+			switch {
+			case snap.PrincipalID != "" && snap.PrincipalID != curPID:
+				// Cross-user / logged-out session mismatch: discard and issue fresh session.
+				a.rtMu.Lock()
+				delete(a.runtimes, sid)
+				a.rtMu.Unlock()
+				snap = nil
+			case snap.PrincipalID == "" && curPID != "":
+				// Anonymous -> authenticated transition: rotate session ID to defeat fixation.
+				newID, rotErr := session.NewID()
+				if rotErr != nil {
+					return nil, rotErr
+				}
+				_ = a.cfg.SessionStore.Delete(ctx, sid)
+				a.rtMu.Lock()
+				delete(a.runtimes, sid)
+				a.rtMu.Unlock()
+				snap.ID = newID
+				snap.PrincipalID = curPID
+				if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
+					return nil, err
+				}
+				a.cfg.CookieCodec.WriteForRequest(w, r, snap.ID)
+			}
 		}
 	}
 
@@ -265,54 +366,99 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 			defaults[name] = spec.DefaultAny()
 		}
 		snap = &session.Snapshot{
-			ID:     newID,
-			Values: defaults,
+			ID:          newID,
+			PrincipalID: curPID,
+			Values:      defaults,
 		}
 		if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
 			return nil, err
 		}
-		a.cfg.CookieCodec.Write(w, snap.ID)
+		a.cfg.CookieCodec.WriteForRequest(w, r, snap.ID)
 	}
 
-	a.rtMu.RLock()
-	rt, ok := a.runtimes[snap.ID]
-	a.rtMu.RUnlock()
-	if ok {
+	now := time.Now()
+	a.rtMu.Lock()
+	if entry, ok := a.runtimes[snap.ID]; ok {
+		entry.lastUsed = now
+		rt := entry.rt
+		a.rtMu.Unlock()
 		return rt, nil
 	}
+	a.evictRuntimesLocked(now)
+	a.rtMu.Unlock()
+
+	rt := a.newRuntime(snap)
+	// Prime outputs once so dynamic ReadCtx edges exist before first input POST.
+	_, _ = rt.EvalOutputs(ctx)
 
 	a.rtMu.Lock()
 	defer a.rtMu.Unlock()
-	if rt, ok := a.runtimes[snap.ID]; ok {
-		return rt, nil
+	if entry, ok := a.runtimes[snap.ID]; ok {
+		entry.lastUsed = now
+		return entry.rt, nil
 	}
-	rt = a.newRuntime(snap)
-	// Prime outputs once so dynamic ReadCtx edges exist before first input POST.
-	_, _ = rt.EvalOutputs(ctx)
-	a.runtimes[snap.ID] = rt
+	a.evictRuntimesLocked(now)
+	a.runtimes[snap.ID] = &cachedRuntime{rt: rt, lastUsed: now}
 	return rt, nil
 }
 
+// evictRuntimesLocked enforces RuntimeIdleTTL and MaxActiveRuntimes LRU cap
+// so anonymous traffic floods cannot exhaust process memory.
+func (a *App) evictRuntimesLocked(now time.Time) {
+	if a.cfg.RuntimeIdleTTL > 0 {
+		for id, entry := range a.runtimes {
+			if now.Sub(entry.lastUsed) > a.cfg.RuntimeIdleTTL {
+				delete(a.runtimes, id)
+			}
+		}
+	}
+	for a.cfg.MaxActiveRuntimes > 0 && len(a.runtimes) >= a.cfg.MaxActiveRuntimes {
+		var oldestID string
+		var oldestTime time.Time
+		first := true
+		for id, entry := range a.runtimes {
+			if first || entry.lastUsed.Before(oldestTime) {
+				oldestID = id
+				oldestTime = entry.lastUsed
+				first = false
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		delete(a.runtimes, oldestID)
+	}
+}
+
 // Handler returns the complete net/http.Handler for this Pulse application,
-// including embedded assets, CSRF protection, request IDs, panic recovery,
-// /healthz, optional /_pulse/manifest, and reactive HTMX endpoints.
+// including embedded assets, security headers & CSP nonces, optional rate
+// limiting, CSRF protection, request IDs, panic recovery, /healthz, gated
+// /_pulse/manifest & /metrics, and reactive HTMX endpoints.
 func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	// Embedded Pulse static assets (htmx.min.js, bulma.min.css, pulse.css).
+	// Embedded Pulse static assets (htmx.min.js, bulma.min.css, pulse.css, pulse.js).
 	mux.Handle("GET /_pulse/assets/", http.StripPrefix("/_pulse/assets/", assets.Handler(a.cfg.DevMode)))
 
 	// Operational health endpoint.
 	mux.HandleFunc("GET /healthz", a.handleHealth)
 
-	// Optional Prometheus metrics endpoint.
+	// Optional Prometheus metrics endpoint (gated by OpsRole when configured).
 	if a.cfg.Telemetry != nil {
-		mux.Handle("GET /metrics", a.cfg.Telemetry.MetricsHandler())
+		var metricsH http.Handler = a.cfg.Telemetry.MetricsHandler()
+		if a.cfg.OpsRole != "" {
+			metricsH = RequireRole(a.cfg.OpsRole, metricsH)
+		}
+		mux.Handle("GET /metrics", metricsH)
 	}
 
-	// Optional machine-readable AppManifest endpoint for developers & AI agents.
+	// Optional machine-readable AppManifest endpoint (gated by OpsRole when configured).
 	if a.cfg.EnableManifest {
-		mux.HandleFunc("GET /_pulse/manifest", a.handleManifest)
+		var manifestH http.Handler = http.HandlerFunc(a.handleManifest)
+		if a.cfg.OpsRole != "" {
+			manifestH = RequireRole(a.cfg.OpsRole, manifestH)
+		}
+		mux.Handle("GET /_pulse/manifest", manifestH)
 	}
 
 	// Dev-mode live-reload SSE stream (reconnects when pulse dev restarts the server).
@@ -332,9 +478,15 @@ func (a *App) Handler() http.Handler {
 
 	// Protect state-changing requests with Go stdlib CrossOriginProtection.
 	csrf := http.NewCrossOriginProtection()
-	protected := csrf.Handler(mux)
+	var handler http.Handler = csrf.Handler(mux)
 
-	return withOperationalMiddleware(a.cfg.Logger, a.cfg.Telemetry, a.cfg.Authenticator, a.cfg.DevMode, protected)
+	if a.cfg.RateLimiter != nil {
+		handler = a.cfg.RateLimiter.Middleware(handler)
+	}
+	if a.cfg.SecurityHeaders != nil {
+		handler = security.HeadersMiddleware(*a.cfg.SecurityHeaders, handler)
+	}
+	return withOperationalMiddleware(a.cfg.Logger, a.cfg.Telemetry, a.cfg.Authenticator, a.cfg.DevMode, handler)
 }
 
 func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -388,6 +540,7 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		DevMode:     a.cfg.DevMode,
 		SessionID:   rt.SessionID,
 		RequestID:   RequestIDFromContext(ctx),
+		CSPNonce:    security.NonceFromContext(ctx),
 		Principal:   PrincipalFromContext(ctx),
 		Inputs:      inputs,
 		Outputs:     outputs,
@@ -406,7 +559,14 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleSingleInput(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if a.cfg.MaxBodyBytes > 0 && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, a.cfg.MaxBodyBytes)
+	}
 	if err := r.ParseForm(); err != nil {
+		if isMaxBytesErr(err) {
+			htmx.WriteHTML(w, http.StatusRequestEntityTooLarge, renderFieldError(name, "Payload exceeds size limit"))
+			return
+		}
 		htmx.WriteValidationError(w, renderFieldError(name, "Malformed form payload"))
 		return
 	}
@@ -419,7 +579,14 @@ func (a *App) handleSingleInput(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleBatchInputs(w http.ResponseWriter, r *http.Request) {
+	if a.cfg.MaxBodyBytes > 0 && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, a.cfg.MaxBodyBytes)
+	}
 	if err := r.ParseForm(); err != nil {
+		if isMaxBytesErr(err) {
+			htmx.WriteHTML(w, http.StatusRequestEntityTooLarge, renderFieldError("form", "Payload exceeds size limit"))
+			return
+		}
 		htmx.WriteValidationError(w, renderFieldError("form", "Malformed form payload"))
 		return
 	}
@@ -525,8 +692,9 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 	}
 
 	snap := &session.Snapshot{
-		ID:     rt.SessionID,
-		Values: rt.Values(),
+		ID:          rt.SessionID,
+		PrincipalID: principalID(PrincipalFromContext(ctx)),
+		Values:      rt.Values(),
 	}
 	rt.mu.Unlock()
 
@@ -644,6 +812,22 @@ func (a *App) writeServerError(w http.ResponseWriter, r *http.Request, err error
 func renderFieldError(inputName, message string) []byte {
 	inner := fmt.Sprintf(`<p class="pulse-field-error">%s</p>`, html.EscapeString(message))
 	return []byte(htmx.WrapOOB("div", "error-"+inputName, "innerHTML", inner))
+}
+
+func isMaxBytesErr(err error) bool {
+	var maxErr *http.MaxBytesError
+	return errors.As(err, &maxErr)
+}
+
+func isMultipart(contentType string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(contentType)), "multipart/")
+}
+
+func principalID(p *Principal) string {
+	if p == nil {
+		return ""
+	}
+	return p.ID
 }
 
 // ListenAndServe starts the HTTP server on addr and shuts down gracefully when
