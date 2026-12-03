@@ -56,6 +56,7 @@ func runDev(args []string) error {
 	buildAndStart := func() {
 		stopChild()
 		fmt.Printf("[pulse dev] building %s ...\n", absDir)
+		// #nosec G204 -- local dev CLI compiles the developer's workspace Go package into a temp binary.
 		build := exec.CommandContext(ctx, "go", "build", "-o", binFile, ".")
 		build.Dir = absDir
 		build.Stdout = os.Stdout
@@ -65,6 +66,7 @@ func runDev(args []string) error {
 			return
 		}
 
+		// #nosec G204 -- local dev CLI runs the freshly built workspace binary with user-provided --addr.
 		cmd := exec.CommandContext(ctx, binFile, "--dev", "--addr", *addr)
 		cmd.Dir = absDir
 		cmd.Env = append(os.Environ(), "PULSE_DEV=1")

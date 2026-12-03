@@ -523,6 +523,7 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	outputs, evalErr := rt.EvalOutputs(ctx)
 	inputs := rt.Values()
 	graphSnap := rt.Graph.Inspect()
+	// #nosec G203 -- reactive DAG SVG is generated internally with html.EscapeString on all node labels.
 	graphSVG := template.HTML(rt.Graph.SVG())
 	mermaid := rt.Graph.Mermaid()
 	rt.mu.Unlock()

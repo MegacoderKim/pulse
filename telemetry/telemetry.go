@@ -68,8 +68,8 @@ func (c *Collector) RecordReactiveFlush(_ int, invalidatedOutputs int, d time.Du
 	if invalidatedOutputs > 0 {
 		c.outputsRendered.Add(uint64(invalidatedOutputs))
 	}
-	if d > 0 {
-		c.flushDurMicros.Add(uint64(d.Microseconds()))
+	if us := d.Microseconds(); us > 0 {
+		c.flushDurMicros.Add(uint64(us))
 	}
 	if err != nil {
 		c.flushErrorsTotal.Add(1)

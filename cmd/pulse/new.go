@@ -36,7 +36,7 @@ func runNew(args []string) error {
 	}
 
 	name := strings.TrimSpace(posArgs[0])
-	if name == "" || strings.ContainsAny(name, `/\`) {
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) || filepath.Base(name) != name {
 		return fmt.Errorf("invalid app name %q", name)
 	}
 
@@ -49,11 +49,12 @@ func runNew(args []string) error {
 	if err != nil {
 		return err
 	}
+	// #nosec G703 -- CLI scaffolder intentionally targets a single validated subdirectory name under cwd.
 	if _, err := os.Stat(targetDir); err == nil {
 		return fmt.Errorf("directory %q already exists", targetDir)
 	}
 
-	reqVersion := "v0.1.0"
+	reqVersion := "v0.4.0"
 	replaceLine := ""
 	if *pulseDir != "" {
 		absPulse, err := filepath.Abs(*pulseDir)
@@ -253,10 +254,12 @@ func main() {
 
 	for rel, content := range files {
 		full := filepath.Join(targetDir, rel)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		// #nosec G703 -- rel is a hardcoded scaffold filename joined under validated targetDir.
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 			return err
 		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		// #nosec G703 -- rel is a hardcoded scaffold filename joined under validated targetDir.
+		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
 			return err
 		}
 	}

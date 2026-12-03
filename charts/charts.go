@@ -148,7 +148,7 @@ func Candlestick(candles []Candle, smaFast, smaSlow int) template.HTML {
 	fmt.Fprintf(&b, `<line x1="200" y1="7" x2="216" y2="7" stroke="#6366f1" stroke-width="2.2"/><text class="pulse-svg-axis" x="221" y="11" font-size="10.5">SMA(%d)</text>`, smaSlow)
 	b.WriteString(`</g></svg>`)
 
-	return template.HTML(b.String())
+	return trustedSVG(b.String())
 }
 
 // BandPoint represents one timestamp in a probabilistic forecast fan chart.
@@ -270,7 +270,7 @@ func FanBand(points []BandPoint, unit string) template.HTML {
 	b.WriteString(`<rect x="276" y="1" width="12" height="10" rx="2" fill="#6366f1" fill-opacity="0.14"/><text class="pulse-svg-axis" x="293" y="10" font-size="10.5">P10–P90</text>`)
 	b.WriteString(`</g></svg>`)
 
-	return template.HTML(b.String())
+	return trustedSVG(b.String())
 }
 
 // Heatmap renders a 2D matrix intensity grid (e.g., 7 days x 24 hours) with
@@ -349,7 +349,7 @@ func Heatmap(rows, cols []string, values [][]float64, unit string) template.HTML
 	fmt.Fprintf(&b, `<text class="pulse-svg-axis" x="%.1f" y="%.1f" font-size="10">%.0f%s</text>`, padL+190, ly+9, maxV, html.EscapeString(unit))
 	b.WriteString(`</svg>`)
 
-	return template.HTML(b.String())
+	return trustedSVG(b.String())
 }
 
 func heatColor(t float64) string {
@@ -511,7 +511,7 @@ func BubbleScatter(points []BubblePoint, xLabel, yLabel string) template.HTML {
 	fmt.Fprintf(&b, `<text class="pulse-svg-axis" x="%.1f" y="16" text-anchor="end" font-size="10.5" font-weight="600">OLS Trend · R² = %.2f</text>`, w-padR, r2)
 	b.WriteString(`</svg>`)
 
-	return template.HTML(b.String())
+	return trustedSVG(b.String())
 }
 
 // WaterfallStep represents one bar in a financial or operational bridge waterfall.
@@ -623,7 +623,7 @@ func Waterfall(steps []WaterfallStep, prefix string) template.HTML {
 	}
 
 	b.WriteString(`</svg>`)
-	return template.HTML(b.String())
+	return trustedSVG(b.String())
 }
 
 // DonutSlice defines one segment of a Donut chart.
@@ -697,9 +697,16 @@ func Donut(slices []DonutSlice, centerLabel, centerValue string) template.HTML {
 	}
 
 	b.WriteString(`</svg>`)
-	return template.HTML(b.String())
+	return trustedSVG(b.String())
 }
 
 func emptySVG(msg string) template.HTML {
-	return template.HTML(fmt.Sprintf(`<svg class="pulse-chart-svg" viewBox="0 0 400 80"><text class="pulse-svg-axis" x="200" y="44" text-anchor="middle" font-size="12">%s</text></svg>`, html.EscapeString(msg)))
+	return trustedSVG(fmt.Sprintf(`<svg class="pulse-chart-svg" viewBox="0 0 400 80"><text class="pulse-svg-axis" x="200" y="44" text-anchor="middle" font-size="12">%s</text></svg>`, html.EscapeString(msg)))
+}
+
+// trustedSVG converts internally constructed SVG markup (with html.EscapeString
+// applied to all user-supplied text labels) into template.HTML for embedding.
+func trustedSVG(s string) template.HTML {
+	// #nosec G203 -- SVG markup is generated server-side with html.EscapeString on all dynamic text.
+	return template.HTML(s)
 }

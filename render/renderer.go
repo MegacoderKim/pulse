@@ -79,6 +79,7 @@ func NewTemplateRenderer(cfg Config) (*TemplateRenderer, error) {
 	fm := DefaultFuncMap()
 	if cfg.AllowUnsafeHTML {
 		fm["safeHTML"] = func(s string) template.HTML {
+			// #nosec G203 -- safeHTML is disabled by default and explicitly opt-in via Config.AllowUnsafeHTML.
 			return template.HTML(s)
 		}
 	}

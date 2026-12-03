@@ -99,26 +99,36 @@ func (c *CookieCodec) WriteForRequest(w http.ResponseWriter, r *http.Request, id
 	if !secure && r != nil && (r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
 		secure = true
 	}
+	sameSite := c.SameSite
+	if sameSite == 0 {
+		sameSite = http.SameSiteLaxMode
+	}
+	// #nosec G124 -- HttpOnly is always true, SameSite defaults to Lax, and Secure auto-enables on HTTPS while allowing local HTTP dev.
 	http.SetCookie(w, &http.Cookie{
 		Name:     c.Name,
 		Value:    c.Sign(id),
 		Path:     c.Path,
 		HttpOnly: true,
 		Secure:   secure,
-		SameSite: c.SameSite,
+		SameSite: sameSite,
 		MaxAge:   int(c.MaxAge.Seconds()),
 	})
 }
 
 // Clear expires the session cookie on the client.
 func (c *CookieCodec) Clear(w http.ResponseWriter) {
+	sameSite := c.SameSite
+	if sameSite == 0 {
+		sameSite = http.SameSiteLaxMode
+	}
+	// #nosec G124 -- HttpOnly is always true, SameSite defaults to Lax, and Secure mirrors cookie configuration.
 	http.SetCookie(w, &http.Cookie{
 		Name:     c.Name,
 		Value:    "",
 		Path:     c.Path,
 		HttpOnly: true,
 		Secure:   c.Secure,
-		SameSite: c.SameSite,
+		SameSite: sameSite,
 		MaxAge:   -1,
 	})
 }
