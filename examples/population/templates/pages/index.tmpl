@@ -119,7 +119,7 @@
       </div>
     </div>
 
-    <!-- Collapsible Reactive Graph Inspector (AI + Developer Legibility) -->
+    <!-- Collapsible Reactive Graph Inspector (Server-rendered SVG + Mermaid source) -->
     <details class="pulse-card mt-4">
       <summary class="pulse-card-title" style="cursor:pointer;">
         Reactive Dependency Graph ({{len .Graph.Nodes}} nodes · {{len .Graph.Edges}} edges)
@@ -127,7 +127,11 @@
       <p class="is-size-7 has-text-grey mt-2 mb-3">
         Every input posts to <code>/_pulse/input/{name}</code>. Pulse computes <code>projection_model</code> once per change and returns only invalidated regions via HTMX OOB swaps.
       </p>
-      <pre class="pulse-graph-pre">{{.Mermaid}}</pre>
+      <div class="pulse-chart-wrap mb-3">{{.GraphSVG}}</div>
+      <details>
+        <summary class="is-size-7 has-text-grey" style="cursor:pointer;">Raw Mermaid source</summary>
+        <pre class="pulse-graph-pre mt-2">{{.Mermaid}}</pre>
+      </details>
       <p class="is-size-7 has-text-grey mt-2">
         Session: <code>{{slice .SessionID 0 12}}…</code> · Full schema: <a href="/_pulse/manifest" target="_blank"><code>/_pulse/manifest</code></a>
       </p>

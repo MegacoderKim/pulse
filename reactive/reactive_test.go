@@ -597,3 +597,25 @@ func TestExtendedTaskFailureCancelRestartAndTimeout(t *testing.T) {
 		t.Fatalf("expected second run result 77, got %+v", st)
 	}
 }
+
+func TestGraphSVG(t *testing.T) {
+	empty := reactive.NewGraph()
+	if !strings.Contains(empty.SVG(), "Empty reactive graph") {
+		t.Fatalf("expected empty graph placeholder SVG")
+	}
+
+	g := reactive.NewGraph()
+	rate := reactive.NewSignal(g, "rate", 2.0)
+	mid := reactive.NewComputed(g, "projection_model", func(r *reactive.ReadCtx) (float64, error) {
+		return rate.Get(r) * 10, nil
+	})
+	out := reactive.NewComputed(g, "out:kpi_cards", func(r *reactive.ReadCtx) (float64, error) {
+		return mid.Get(r)
+	})
+	_, _ = out.GetContext(context.Background())
+
+	svg := g.SVG()
+	if !strings.Contains(svg, "<svg") || !strings.Contains(svg, "kpi_cards") || !strings.Contains(svg, "projection_model") {
+		t.Fatalf("unexpected Graph.SVG output:\n%s", svg)
+	}
+}

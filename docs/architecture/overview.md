@@ -6,17 +6,17 @@ Pulse uses an **onion-style core** with **hexagonal ports and adapters** at infr
 
 ```mermaid
 flowchart TB
-  subgraph Edge["Adapters (HTTP / HTMX / Templates / Assets)"]
-    HTMX["htmx/ · render/ · assets/"]
+  subgraph Edge["Adapters: HTTP, HTMX, Templates, Assets"]
+    HTMX["htmx, render, sse, assets"]
   end
-  subgraph AppPlane["Application Plane (app/)"]
-    App["App · Module · InputDef[T] · Runtime · Manifest · TestKit"]
+  subgraph AppPlane["Application Plane: app and agent"]
+    App["App, Module, InputDef, Action, Runtime, Manifest, MCP"]
   end
-  subgraph Core["Innermost Reactive Kernel (reactive/)"]
-    Kernel["Graph · ReadCtx · Signal[T] · Computed[T] · Effect · Batch · Task[T]"]
+  subgraph Core["Innermost Reactive Kernel: reactive"]
+    Kernel["Graph, ReadCtx, Signal, Computed, Effect, Batch, Task"]
   end
-  subgraph Ports["Session Port (session/)"]
-    Store["Store (Snapshot) · MemoryStore · CookieCodec"]
+  subgraph Ports["Infrastructure Ports: session, events, telemetry"]
+    Store["SessionStore, MemoryBus, Prometheus Metrics"]
   end
 
   Edge --> AppPlane

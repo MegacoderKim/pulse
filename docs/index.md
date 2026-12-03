@@ -17,11 +17,11 @@ Pulse adapts the reactive application model pioneered by [Shiny](https://shiny.p
 
 ```mermaid
 flowchart LR
-  Input(["Typed InputDef[T]<br/>(POST /_pulse/input/{name})"]) --> Signal["Per-Session Signal[T]"]
-  Signal --> Computed["Memoized Computed[T]<br/>(runs once per change)"]
-  Computed --> OutA["Output: #kpi_cards<br/>(hx-swap-oob)"]
-  Computed --> OutB["Output: #projection_chart<br/>(hx-swap-oob)"]
-  Computed --> OutC["Output: #milestone_table<br/>(hx-swap-oob)"]
+  Input(["Typed InputDef - POST /_pulse/input/name"]) --> Signal["Per-Session Signal"]
+  Signal --> Computed["Memoized Computed - runs once per change"]
+  Computed --> OutA["Output: kpi_cards - hx-swap-oob"]
+  Computed --> OutB["Output: projection_chart - hx-swap-oob"]
+  Computed --> OutC["Output: milestone_table - hx-swap-oob"]
 ```
 
 ## Next Steps

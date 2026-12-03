@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -61,6 +62,7 @@ type PageData struct {
 	Inputs      map[string]any
 	Outputs     map[string]any
 	Graph       reactive.GraphSnapshot
+	GraphSVG    template.HTML
 	Mermaid     string
 }
 
@@ -369,6 +371,7 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	outputs, evalErr := rt.EvalOutputs(ctx)
 	inputs := rt.Values()
 	graphSnap := rt.Graph.Inspect()
+	graphSVG := template.HTML(rt.Graph.SVG())
 	mermaid := rt.Graph.Mermaid()
 	rt.mu.Unlock()
 
@@ -389,6 +392,7 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		Inputs:      inputs,
 		Outputs:     outputs,
 		Graph:       graphSnap,
+		GraphSVG:    graphSVG,
 		Mermaid:     mermaid,
 	}
 
