@@ -1,0 +1,252 @@
+package app_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+
+	"github.com/harrisonkimani/pulse/app"
+	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/harrisonkimani/pulse/render"
+)
+
+var (
+	testRate    = app.FloatInput("rate", "Growth Rate", 2.0, app.FloatRange(0, 10))
+	testHorizon = app.IntInput("horizon", "Horizon", 10, app.IntRange(1, 50))
+)
+
+type testModule struct {
+	projEvals int
+	mu        sync.Mutex
+}
+
+func (m *testModule) Name() string { return "demo" }
+
+func (m *testModule) Mount(a *app.App) error {
+	a.RegisterInputs(testRate, testHorizon)
+	a.OnSession(func(rt *app.Runtime) {
+		rate := app.Bind(rt, testRate)
+		horizon := app.Bind(rt, testHorizon)
+
+		shared := reactive.NewComputed(rt.Graph, "shared_score", func(r *reactive.ReadCtx) (float64, error) {
+			m.mu.Lock()
+			m.projEvals++
+			m.mu.Unlock()
+			return rate.Get(r) * float64(horizon.Get(r)), nil
+		})
+
+		// Depends on shared (rate + horizon)
+		rt.Output("summary", "summary", func(r *reactive.ReadCtx) (any, error) {
+			return shared.Get(r)
+		})
+		// Depends ONLY on rate -> should NOT re-render when only horizon changes!
+		rt.Output("rate_badge", "rate_badge", func(r *reactive.ReadCtx) (any, error) {
+			return rate.Get(r), nil
+		})
+	})
+	return nil
+}
+
+func newTestApp(t *testing.T) (*app.App, *testModule) {
+	t.Helper()
+	fsys := fstest.MapFS{
+		"base.tmpl": &fstest.MapFile{
+			Data: []byte(`{{define "base"}}<html><body>{{template "content" .}}</body></html>{{end}}`),
+		},
+		"partials/fragments.tmpl": &fstest.MapFile{
+			Data: []byte(`{{define "summary"}}<p>Score={{fmtFloat 1 .}}</p>{{end}}{{define "rate_badge"}}<span>Rate={{fmtFloat 1 .}}</span>{{end}}`),
+		},
+		"pages/index.tmpl": &fstest.MapFile{
+			Data: []byte(`{{define "content"}}<div id="summary">{{template "summary" .Outputs.summary}}</div><div id="rate_badge">{{template "rate_badge" .Outputs.rate_badge}}</div>{{end}}`),
+		},
+	}
+	renderer, err := render.NewTemplateRenderer(render.Config{FS: fsys})
+	if err != nil {
+		t.Fatalf("NewTemplateRenderer: %v", err)
+	}
+	a := app.New(app.Config{
+		Name:           "TestPulse",
+		Renderer:       renderer,
+		EnableManifest: true,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	mod := &testModule{}
+	if err := a.Mount(mod); err != nil {
+		t.Fatalf("Mount: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	return a, mod
+}
+
+func TestSelectiveOOBInvalidationAndValidation(t *testing.T) {
+	a, _ := newTestApp(t)
+	handler := a.Handler()
+
+	// 1. Initial GET creates session cookie and renders full page.
+	getRec := httptest.NewRecorder()
+	getReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d", getRec.Code)
+	}
+	if !strings.Contains(getRec.Body.String(), "Score=20.0") {
+		t.Fatalf("expected initial Score=20.0, got %s", getRec.Body.String())
+	}
+	cookies := getRec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatalf("expected signed session cookie")
+	}
+
+	// 2. Updating ONLY horizon should invalidate summary, NOT rate_badge!
+	form := url.Values{"horizon": {"25"}}
+	postReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/horizon", strings.NewReader(form.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postReq.Header.Set("HX-Request", "true")
+	postReq.AddCookie(cookies[0])
+
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST horizon status = %d body=%s", postRec.Code, postRec.Body.String())
+	}
+	body := postRec.Body.String()
+	if !strings.Contains(body, `id="summary" hx-swap-oob="innerHTML"`) || !strings.Contains(body, "Score=50.0") {
+		t.Fatalf("expected OOB summary update to 50.0, got: %s", body)
+	}
+	if strings.Contains(body, `id="rate_badge"`) {
+		t.Fatalf("rate_badge should NOT have been re-rendered when only horizon changed: %s", body)
+	}
+
+	// 3. Invalid input returns HTTP 422 with inline field error OOB fragment.
+	badForm := url.Values{"rate": {"999"}}
+	badReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/rate", strings.NewReader(badForm.Encode()))
+	badReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	badReq.Header.Set("HX-Request", "true")
+	badReq.AddCookie(cookies[0])
+
+	badRec := httptest.NewRecorder()
+	handler.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on out-of-range rate, got %d", badRec.Code)
+	}
+	if !strings.Contains(badRec.Body.String(), `id="error-rate"`) {
+		t.Fatalf("expected error-rate OOB fragment, got: %s", badRec.Body.String())
+	}
+}
+
+func TestSessionIsolationAcrossUsers(t *testing.T) {
+	a, _ := newTestApp(t)
+	handler := a.Handler()
+
+	// Create two distinct sessions.
+	newSession := func() *http.Cookie {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		return rec.Result().Cookies()[0]
+	}
+	userA := newSession()
+	userB := newSession()
+
+	// User A sets rate = 8.0 -> Score = 80.0
+	reqA := httptest.NewRequest(http.MethodPost, "/_pulse/input/rate", strings.NewReader("rate=8"))
+	reqA.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqA.Header.Set("HX-Request", "true")
+	reqA.AddCookie(userA)
+	recA := httptest.NewRecorder()
+	handler.ServeHTTP(recA, reqA)
+	if !strings.Contains(recA.Body.String(), "Score=80.0") {
+		t.Fatalf("user A expected Score=80.0, got %s", recA.Body.String())
+	}
+
+	// User B reloads -> must still see default Score = 20.0 (strict session isolation!).
+	reqB := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqB.AddCookie(userB)
+	recB := httptest.NewRecorder()
+	handler.ServeHTTP(recB, reqB)
+	if !strings.Contains(recB.Body.String(), "Score=20.0") {
+		t.Fatalf("user B leaked user A state! got %s", recB.Body.String())
+	}
+}
+
+func TestManifestHealthAndBrowserlessTestKit(t *testing.T) {
+	a, _ := newTestApp(t)
+	handler := a.Handler()
+
+	// Check /_pulse/manifest
+	mRec := httptest.NewRecorder()
+	handler.ServeHTTP(mRec, httptest.NewRequest(http.MethodGet, "/_pulse/manifest", nil))
+	if mRec.Code != http.StatusOK {
+		t.Fatalf("GET /_pulse/manifest = %d", mRec.Code)
+	}
+	var manifest app.AppManifest
+	if err := json.Unmarshal(mRec.Body.Bytes(), &manifest); err != nil {
+		t.Fatalf("decode manifest: %v", err)
+	}
+	if manifest.Name != "TestPulse" || len(manifest.Inputs) != 2 || len(manifest.Outputs) != 2 {
+		t.Fatalf("unexpected manifest: %+v", manifest)
+	}
+	if !strings.Contains(manifest.Mermaid, "n_rate --> n_shared_score") {
+		t.Fatalf("expected reactive edges in manifest mermaid:\n%s", manifest.Mermaid)
+	}
+
+	// Check /healthz
+	hRec := httptest.NewRecorder()
+	handler.ServeHTTP(hRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if hRec.Code != http.StatusOK || !strings.Contains(hRec.Body.String(), `"status":"ok"`) {
+		t.Fatalf("unexpected /healthz: %d %s", hRec.Code, hRec.Body.String())
+	}
+
+	// Check browserless TestKit
+	ts, err := a.NewTestSession(context.Background())
+	if err != nil {
+		t.Fatalf("NewTestSession: %v", err)
+	}
+	res, err := ts.SetInput(context.Background(), "horizon", "15")
+	if err != nil {
+		t.Fatalf("SetInput: %v", err)
+	}
+	if len(res.InvalidatedOutputs) != 1 || res.InvalidatedOutputs[0] != "summary" {
+		t.Fatalf("expected only summary invalidated, got %v", res.InvalidatedOutputs)
+	}
+	if res.Fragments["summary"] != "<p>Score=30.0</p>" {
+		t.Fatalf("unexpected rendered fragment: %q", res.Fragments["summary"])
+	}
+}
+
+func TestConcurrentSessionsRaceFree(t *testing.T) {
+	a, _ := newTestApp(t)
+	handler := a.Handler()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			cookie := rec.Result().Cookies()[0]
+
+			for j := 1; j <= 5; j++ {
+				form := url.Values{"horizon": {"12"}}
+				req := httptest.NewRequest(http.MethodPost, "/_pulse/input/horizon", strings.NewReader(form.Encode()))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.Header.Set("HX-Request", "true")
+				req.AddCookie(cookie)
+				r2 := httptest.NewRecorder()
+				handler.ServeHTTP(r2, req)
+				if r2.Code != http.StatusOK {
+					t.Errorf("unexpected status %d", r2.Code)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}

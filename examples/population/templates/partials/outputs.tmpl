@@ -1,0 +1,82 @@
+{{define "control_value"}}<span>{{.}}</span>{{end}}
+
+{{define "kpi_cards"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Projected ({{.FinalYear}})</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{fmtFloat 2 .FinalPopM}}M</div>
+    <div class="pulse-kpi-sub">Total population</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Net Change</div>
+    <div class="pulse-kpi-value {{if .IsGrowing}}pulse-kpi-positive{{else}}pulse-kpi-warning{{end}}">
+      {{if .IsGrowing}}+{{end}}{{fmtFloat 2 .NetChangeM}}M
+    </div>
+    <div class="pulse-kpi-sub">{{if .IsGrowing}}+{{end}}{{fmtFloat 1 .NetChangePct}}% cumulative</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Effective CAGR</div>
+    <div class="pulse-kpi-value">{{fmtFloat 2 .EffectiveCAGR}}%</div>
+    <div class="pulse-kpi-sub">Compound annual growth</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Doubling Time</div>
+    <div class="pulse-kpi-value">{{.DoublingLabel}}</div>
+    <div class="pulse-kpi-sub">{{.DoublingSub}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "scenario_insight"}}
+<div class="notification {{.ToneClass}} mb-0 py-3 px-4">
+  <div class="is-flex is-justify-content-space-between is-align-items-center is-flex-wrap-wrap" style="gap:0.5rem;">
+    <div>
+      <strong>{{.ScenarioLabel}}:</strong> {{.Headline}}
+      <p class="is-size-7 mt-1">{{.Narrative}}</p>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "projection_chart"}}
+<div class="pulse-card-header">
+  <span class="pulse-card-title">Trajectory Curve ({{.StartYear}}–{{.EndYear}})</span>
+  <span class="pulse-pill">Peak {{fmtFloat 2 .PeakPopM}}M in {{.PeakYear}}</span>
+</div>
+<div class="pulse-chart-wrap">
+  {{.SVG}}
+</div>
+{{end}}
+
+{{define "milestone_table"}}
+<div class="pulse-card-header">
+  <span class="pulse-card-title">Milestone Breakdown</span>
+  <span class="is-size-7 has-text-grey">Server-rendered HTML table</span>
+</div>
+<div class="table-container mb-0">
+  <table class="table is-fullwidth is-hoverable is-narrow pulse-table mb-0">
+    <thead>
+      <tr>
+        <th>Year</th>
+        <th class="has-text-right">Population</th>
+        <th class="has-text-right">Baseline</th>
+        <th class="has-text-right">Annual Delta</th>
+        <th class="has-text-right">Eff. Rate</th>
+        <th class="has-text-right">Cumulative</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .}}
+      <tr>
+        <td><strong>{{.Year}}</strong></td>
+        <td class="has-text-right">{{fmtFloat 2 .PopulationM}}M</td>
+        <td class="has-text-right has-text-grey">{{fmtFloat 2 .BaselineM}}M</td>
+        <td class="has-text-right">{{if ge .AnnualDeltaM 0.0}}+{{end}}{{fmtFloat 2 .AnnualDeltaM}}M</td>
+        <td class="has-text-right">{{fmtFloat 2 .EffectiveRate}}%</td>
+        <td class="has-text-right">{{if ge .CumulativePct 0.0}}+{{end}}{{fmtFloat 1 .CumulativePct}}%</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

@@ -1,0 +1,246 @@
+/* Pulse theme layer on top of Bulma 1.0
+ * Clean, high-contrast editorial dashboard aesthetic without generic Bulma defaults.
+ */
+
+:root {
+  --pulse-bg: #f6f7fb;
+  --pulse-surface: #ffffff;
+  --pulse-border: #e5e8f0;
+  --pulse-ink: #0f172a;
+  --pulse-muted: #5b6476;
+  --pulse-accent: #4f46e5;
+  --pulse-accent-soft: #eef2ff;
+  --pulse-accent-hover: #4338ca;
+  --pulse-teal: #0d9488;
+  --pulse-amber: #d97706;
+  --pulse-danger: #dc2626;
+  --pulse-radius: 12px;
+  --pulse-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+html, body {
+  background-color: var(--pulse-bg);
+  color: var(--pulse-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pulse-navbar {
+  background: var(--pulse-surface);
+  border-bottom: 1px solid var(--pulse-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.pulse-brand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--pulse-ink);
+}
+
+.pulse-brand-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--pulse-accent);
+  box-shadow: 0 0 0 4px var(--pulse-accent-soft);
+}
+
+.pulse-card {
+  background: var(--pulse-surface);
+  border: 1px solid var(--pulse-border);
+  border-radius: var(--pulse-radius);
+  box-shadow: var(--pulse-shadow);
+  padding: 1.25rem 1.35rem;
+}
+
+.pulse-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.95rem;
+}
+
+.pulse-card-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pulse-muted);
+}
+
+.pulse-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.9rem;
+}
+
+.pulse-kpi {
+  background: var(--pulse-surface);
+  border: 1px solid var(--pulse-border);
+  border-radius: var(--pulse-radius);
+  padding: 1rem 1.15rem;
+  box-shadow: var(--pulse-shadow);
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+
+.pulse-kpi:hover {
+  border-color: #cbd5e1;
+}
+
+.pulse-kpi-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pulse-muted);
+}
+
+.pulse-kpi-value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--pulse-ink);
+  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pulse-kpi-sub {
+  font-size: 0.8rem;
+  color: var(--pulse-muted);
+  margin-top: 0.2rem;
+}
+
+.pulse-kpi-accent {
+  color: var(--pulse-accent);
+}
+
+.pulse-kpi-positive {
+  color: var(--pulse-teal);
+}
+
+.pulse-kpi-warning {
+  color: var(--pulse-amber);
+}
+
+/* Form controls */
+.pulse-control-group {
+  margin-bottom: 1.15rem;
+}
+
+.pulse-control-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 0.35rem;
+}
+
+.pulse-control-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--pulse-ink);
+}
+
+.pulse-control-value {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--pulse-accent);
+  font-variant-numeric: tabular-nums;
+  background: var(--pulse-accent-soft);
+  padding: 0.1rem 0.5rem;
+  border-radius: 6px;
+}
+
+.pulse-range {
+  width: 100%;
+  accent-color: var(--pulse-accent);
+  cursor: pointer;
+}
+
+.pulse-field-error {
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--pulse-danger);
+  font-weight: 500;
+}
+
+/* Chart container */
+.pulse-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.pulse-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.pulse-table {
+  font-variant-numeric: tabular-nums;
+}
+
+.pulse-table th {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pulse-muted) !important;
+  border-bottom: 1px solid var(--pulse-border) !important;
+}
+
+/* Reactive status pill & HTMX indicator */
+.pulse-indicator {
+  opacity: 0;
+  transition: opacity 150ms ease;
+  font-size: 0.78rem;
+  color: var(--pulse-accent);
+  font-weight: 600;
+}
+
+.htmx-request .pulse-indicator,
+.htmx-request.pulse-indicator {
+  opacity: 1;
+}
+
+.pulse-flash {
+  animation: pulseHighlight 360ms ease-out;
+}
+
+@keyframes pulseHighlight {
+  0% {
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.25);
+  }
+  100% {
+    box-shadow: var(--pulse-shadow);
+  }
+}
+
+.pulse-graph-pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+.pulse-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--pulse-accent-soft);
+  color: var(--pulse-accent);
+}
+
+.pulse-pill-muted {
+  background: #f1f5f9;
+  color: var(--pulse-muted);
+}

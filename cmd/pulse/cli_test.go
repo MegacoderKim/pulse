@@ -1,0 +1,183 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/harrisonkimani/pulse/app"
+	"github.com/harrisonkimani/pulse/reactive"
+)
+
+func TestRunNewValidationAndScaffolding(t *testing.T) {
+	// Missing app name -> error.
+	if err := runNew(nil); err == nil {
+		t.Fatalf("expected error with no args")
+	}
+	// Invalid app name with slash -> error.
+	if err := runNew([]string{"bad/name"}); err == nil {
+		t.Fatalf("expected error on invalid app name")
+	}
+
+	tmp := t.TempDir()
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	// Flags AFTER positional app name must parse cleanly.
+	if err := runNew([]string{"demo-app", "--module", "example.com/demo", "--pulse-dir", "/tmp/pulse-local"}); err != nil {
+		t.Fatalf("runNew failed: %v", err)
+	}
+
+	for _, rel := range []string{
+		"demo-app/go.mod",
+		"demo-app/main.go",
+		"demo-app/templates/base.tmpl",
+		"demo-app/templates/pages/index.tmpl",
+		"demo-app/templates/partials/outputs.tmpl",
+	} {
+		if _, err := os.Stat(filepath.Join(tmp, rel)); err != nil {
+			t.Fatalf("expected scaffolded file %s: %v", rel, err)
+		}
+	}
+
+	goModBytes, err := os.ReadFile(filepath.Join(tmp, "demo-app/go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goMod := string(goModBytes)
+	if !strings.Contains(goMod, "module example.com/demo") ||
+		!strings.Contains(goMod, "go 1.25") ||
+		!strings.Contains(goMod, "replace github.com/harrisonkimani/pulse =>") {
+		t.Fatalf("unexpected go.mod:\n%s", goMod)
+	}
+
+	// Re-running in the same directory must refuse to overwrite.
+	if err := runNew([]string{"demo-app"}); err == nil {
+		t.Fatalf("expected error when directory already exists")
+	}
+}
+
+func TestRunInspectFormatsAndErrors(t *testing.T) {
+	manifest := app.AppManifest{
+		Name:        "InspectTest",
+		Version:     "0.1.0",
+		Description: "Sample app",
+		Modules:     []string{"core"},
+		Inputs: []app.InputManifest{
+			{Name: "rate", Label: "Rate", Kind: app.InputKindFloat, Default: 2.5},
+		},
+		Outputs: []app.OutputManifest{
+			{ID: "card", TargetID: "card", Template: "card", Swap: "innerHTML", Deps: []string{"rate"}},
+		},
+		Graph: reactive.GraphSnapshot{
+			Nodes: []reactive.NodeInfo{
+				{ID: "rate", Kind: reactive.KindSignal},
+				{ID: "out:card", Kind: reactive.KindComputed},
+			},
+			Edges: []reactive.Edge{{From: "rate", To: "out:card"}},
+		},
+		Mermaid: "flowchart LR\n  n_rate --> n_out_card\n",
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_pulse/manifest" {
+			_ = json.NewEncoder(w).Encode(manifest)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	for _, format := range []string{"text", "json", "mermaid"} {
+		if err := runInspect([]string{"--url", srv.URL, "--format", format}); err != nil {
+			t.Fatalf("runInspect(%s) failed: %v", format, err)
+		}
+	}
+
+	// Unsupported format -> error.
+	if err := runInspect([]string{"--url", srv.URL, "--format", "yaml"}); err == nil {
+		t.Fatalf("expected error for unsupported format")
+	}
+
+	// Server returning 500 -> error.
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer errSrv.Close()
+	if err := runInspect([]string{"--url", errSrv.URL}); err == nil {
+		t.Fatalf("expected error on HTTP 500")
+	}
+
+	// Invalid JSON -> error.
+	badJSON := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("{not-json"))
+	}))
+	defer badJSON.Close()
+	if err := runInspect([]string{"--url", badJSON.URL}); err == nil {
+		t.Fatalf("expected error on invalid manifest JSON")
+	}
+}
+
+func TestDevFileWatcherSnapshotsAndDiff(t *testing.T) {
+	tmp := t.TempDir()
+	mustWrite := func(rel, body string) string {
+		t.Helper()
+		full := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+
+	goFile := mustWrite("main.go", "package main")
+	mustWrite("templates/base.tmpl", "{{define \"base\"}}{{end}}")
+	mustWrite("styles.css", "body{}")
+	mustWrite("go.mod", "module test")
+	mustWrite("notes.txt", "ignored")
+	mustWrite(".git/HEAD.go", "ignored dir")
+
+	snap1 := snapshotWatchedFiles(tmp)
+	if len(snap1) != 4 {
+		t.Fatalf("expected 4 watched files (.go, .tmpl, .css, go.mod), got %d: %v", len(snap1), snap1)
+	}
+	if len(diffSnapshots(snap1, snap1)) != 0 {
+		t.Fatalf("identical snapshots should have empty diff")
+	}
+
+	// Touch main.go with a newer timestamp and add a new template.
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(goFile, future, future); err != nil {
+		t.Fatal(err)
+	}
+	added := mustWrite("templates/extra.tmpl", "hi")
+
+	snap2 := snapshotWatchedFiles(tmp)
+	changed := diffSnapshots(snap1, snap2)
+	if len(changed) != 2 {
+		t.Fatalf("expected 2 changes (main.go + extra.tmpl), got %v", changed)
+	}
+
+	// Delete added file and ensure diffSnapshots catches removals.
+	if err := os.Remove(added); err != nil {
+		t.Fatal(err)
+	}
+	snap3 := snapshotWatchedFiles(tmp)
+	removed := diffSnapshots(snap2, snap3)
+	if len(removed) != 1 || removed[0] != "extra.tmpl" {
+		t.Fatalf("expected extra.tmpl removal, got %v", removed)
+	}
+}

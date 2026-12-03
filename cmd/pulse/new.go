@@ -1,0 +1,258 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func runNew(args []string) error {
+	// Support flags placed either before or after <app-name> (Go's flag package
+	// stops parsing at the first positional argument).
+	var flagArgs, posArgs []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") {
+			flagArgs = append(flagArgs, a)
+			if !strings.Contains(a, "=") && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+		} else {
+			posArgs = append(posArgs, a)
+		}
+	}
+
+	fs := flag.NewFlagSet("new", flag.ContinueOnError)
+	modulePath := fs.String("module", "", "Go module path (defaults to app name)")
+	pulseDir := fs.String("pulse-dir", "", "Optional local path to Pulse repo (adds go.mod replace directive)")
+	if err := fs.Parse(flagArgs); err != nil {
+		return err
+	}
+	if len(posArgs) < 1 {
+		return fmt.Errorf("usage: pulse new <app-name> [--module <path>] [--pulse-dir <local-pulse-path>]")
+	}
+
+	name := strings.TrimSpace(posArgs[0])
+	if name == "" || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("invalid app name %q", name)
+	}
+
+	mod := *modulePath
+	if mod == "" {
+		mod = name
+	}
+
+	targetDir, err := filepath.Abs(name)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(targetDir); err == nil {
+		return fmt.Errorf("directory %q already exists", targetDir)
+	}
+
+	reqVersion := "v0.1.0"
+	replaceLine := ""
+	if *pulseDir != "" {
+		absPulse, err := filepath.Abs(*pulseDir)
+		if err != nil {
+			return err
+		}
+		reqVersion = "v0.0.0"
+		replaceLine = fmt.Sprintf("\nreplace github.com/harrisonkimani/pulse => %s\n", absPulse)
+	}
+
+	files := map[string]string{
+		"go.mod": fmt.Sprintf(`module %s
+
+go 1.25
+
+require github.com/harrisonkimani/pulse %s
+%s`, mod, reqVersion, replaceLine),
+
+		"main.go": fmt.Sprintf(`package main
+
+import (
+	"context"
+	"embed"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+
+	"github.com/harrisonkimani/pulse/app"
+	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/harrisonkimani/pulse/render"
+)
+
+//go:embed templates/*
+var embeddedTemplates embed.FS
+
+var (
+	InputRate  = app.FloatInput("rate", "Growth Rate (%%)", 4.2, app.FloatRange(0, 20), app.FloatStep(0.1))
+	InputYears = app.IntInput("years", "Horizon (Years)", 10, app.IntRange(1, 50))
+)
+
+type StarterModule struct{}
+
+func (m *StarterModule) Name() string { return "starter" }
+
+func (m *StarterModule) Mount(a *app.App) error {
+	a.RegisterInputs(InputRate, InputYears)
+	a.OnSession(func(rt *app.Runtime) {
+		rate := app.Bind(rt, InputRate)
+		years := app.Bind(rt, InputYears)
+
+		multiplier := reactive.NewComputed(rt.Graph, "multiplier", func(r *reactive.ReadCtx) (float64, error) {
+			factor := 1.0
+			rateVal := rate.Get(r) / 100.0
+			for i := 0; i < years.Get(r); i++ {
+				factor *= (1.0 + rateVal)
+			}
+			return factor, nil
+		})
+
+		rt.Output("result_card", "result_card", func(r *reactive.ReadCtx) (any, error) {
+			m, err := multiplier.Get(r)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{
+				"Multiplier": fmt.Sprintf("%%.2fx", m),
+				"Final100":   fmt.Sprintf("$%%.2f", 100.0*m),
+			}, nil
+		})
+		rt.Output("val_rate", "val_badge", func(r *reactive.ReadCtx) (any, error) {
+			return fmt.Sprintf("%%.1f%%%%", rate.Get(r)), nil
+		})
+		rt.Output("val_years", "val_badge", func(r *reactive.ReadCtx) (any, error) {
+			return fmt.Sprintf("%%d yrs", years.Get(r)), nil
+		})
+	})
+	return nil
+}
+
+func main() {
+	addr := flag.String("addr", ":8080", "HTTP listen address")
+	dev := flag.Bool("dev", os.Getenv("PULSE_DEV") == "1", "Enable dev mode")
+	flag.Parse()
+
+	sub, err := fs.Sub(embeddedTemplates, "templates")
+	if err != nil {
+		slog.Error("templates", "err", err)
+		os.Exit(1)
+	}
+	renderer, err := render.NewTemplateRenderer(render.Config{FS: sub, Reload: *dev})
+	if err != nil {
+		slog.Error("renderer", "err", err)
+		os.Exit(1)
+	}
+
+	a := app.New(app.Config{
+		Name:           %q,
+		Renderer:       renderer,
+		DevMode:        *dev,
+		EnableManifest: true,
+	})
+	if err := a.Mount(&StarterModule{}); err != nil {
+		slog.Error("mount", "err", err)
+		os.Exit(1)
+	}
+
+	if err := a.ListenAndServe(context.Background(), *addr); err != nil {
+		slog.Error("server", "err", err)
+		os.Exit(1)
+	}
+}
+`, name),
+
+		"templates/base.tmpl": `{{define "base"}}<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.AppName}}</title>
+  <link rel="stylesheet" href="/_pulse/assets/bulma.min.css">
+  <link rel="stylesheet" href="/_pulse/assets/pulse.css">
+  <script src="/_pulse/assets/htmx.min.js" defer></script>
+</head>
+<body>
+  <section class="section">
+    <div class="container is-max-desktop">
+      <div id="pulse-global-error"></div>
+      {{template "content" .}}
+    </div>
+  </section>
+  <script>
+    document.addEventListener("htmx:beforeSwap", function(e) {
+      if (e.detail.xhr.status === 422) { e.detail.shouldSwap = true; e.detail.isError = false; }
+    });
+  </script>
+</body>
+</html>{{end}}
+`,
+
+		"templates/partials/outputs.tmpl": `{{define "val_badge"}}<span>{{.}}</span>{{end}}
+{{define "result_card"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Growth Multiplier</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{.Multiplier}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">$100 Becomes</div>
+    <div class="pulse-kpi-value pulse-kpi-positive">{{.Final100}}</div>
+  </div>
+</div>
+{{end}}
+`,
+
+		"templates/pages/index.tmpl": `{{define "content"}}
+<h1 class="title is-4 mb-4">{{.AppName}}</h1>
+<div class="columns">
+  <div class="column is-5">
+    <div class="pulse-card">
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Growth Rate (%)</label>
+          <span id="val_rate" class="pulse-control-value">{{template "val_badge" .Outputs.val_rate}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="rate" min="0" max="20" step="0.1" value="{{.Inputs.rate}}"
+          hx-post="/_pulse/input/rate" hx-trigger="input changed delay:100ms" hx-swap="none">
+        <div id="error-rate"></div>
+      </div>
+      <div class="pulse-control-group mb-0">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Horizon (Years)</label>
+          <span id="val_years" class="pulse-control-value">{{template "val_badge" .Outputs.val_years}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="years" min="1" max="50" step="1" value="{{.Inputs.years}}"
+          hx-post="/_pulse/input/years" hx-trigger="input changed delay:100ms" hx-swap="none">
+        <div id="error-years"></div>
+      </div>
+    </div>
+  </div>
+  <div class="column is-7">
+    <div id="result_card">{{template "result_card" .Outputs.result_card}}</div>
+  </div>
+</div>
+{{end}}
+`,
+	}
+
+	for rel, content := range files {
+		full := filepath.Join(targetDir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			return err
+		}
+	}
+
+	fmt.Printf("Created Pulse app in %s\n\nNext steps:\n  cd %s\n  go run . --dev\n", targetDir, name)
+	return nil
+}

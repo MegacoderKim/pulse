@@ -1,0 +1,614 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/harrisonkimani/pulse/assets"
+	"github.com/harrisonkimani/pulse/htmx"
+	"github.com/harrisonkimani/pulse/reactive"
+	"github.com/harrisonkimani/pulse/render"
+	"github.com/harrisonkimani/pulse/session"
+)
+
+// Config controls application-level behavior and infrastructure adapters.
+type Config struct {
+	Name            string
+	Version         string
+	Description     string
+	IndexPage       string
+	Renderer        render.Renderer
+	SessionStore    session.Store
+	CookieCodec     *session.CookieCodec
+	Logger          *slog.Logger
+	DevMode         bool
+	EnableManifest  bool
+	ShutdownTimeout time.Duration
+	RequestTimeout  time.Duration
+}
+
+// PageData is passed to the index page template on full-page renders.
+type PageData struct {
+	AppName     string
+	Version     string
+	Description string
+	DevMode     bool
+	SessionID   string
+	RequestID   string
+	Inputs      map[string]any
+	Outputs     map[string]any
+	Graph       reactive.GraphSnapshot
+	Mermaid     string
+}
+
+// UpdateTrace captures structured diagnostics for a reactive HTMX update.
+type UpdateTrace struct {
+	Epoch              uint64   `json:"epoch"`
+	ChangedSignals     []string `json:"changed_signals"`
+	InvalidatedOutputs []string `json:"invalidated_outputs"`
+	SkippedOutputs     []string `json:"skipped_outputs,omitempty"`
+	DurationMicros     int64    `json:"duration_us"`
+}
+
+// App is the top-level Pulse application combining modules, typed inputs,
+// per-session reactive runtimes, rendering, HTMX OOB updates, and HTTP ops.
+type App struct {
+	cfg           Config
+	startedAt     time.Time
+	inputs        map[string]InputSpec
+	inputOrder    []string
+	sessionWiring []func(rt *Runtime)
+	moduleNames   []string
+	extraRoutes   []RouteManifest
+	customMux     *http.ServeMux
+
+	rtMu     sync.RWMutex
+	runtimes map[string]*Runtime
+}
+
+// New constructs a Pulse App with sensible stdlib defaults.
+func New(cfg Config) *App {
+	if cfg.Name == "" {
+		cfg.Name = "Pulse App"
+	}
+	if cfg.Version == "" {
+		cfg.Version = "0.1.0"
+	}
+	if cfg.IndexPage == "" {
+		cfg.IndexPage = "index"
+	}
+	if cfg.SessionStore == nil {
+		cfg.SessionStore = session.NewMemoryStore()
+	}
+	if cfg.CookieCodec == nil {
+		cfg.CookieCodec = session.NewCookieCodec(nil)
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	}
+	if cfg.ShutdownTimeout <= 0 {
+		cfg.ShutdownTimeout = 10 * time.Second
+	}
+	if cfg.RequestTimeout <= 0 {
+		cfg.RequestTimeout = 15 * time.Second
+	}
+	if cfg.DevMode {
+		cfg.EnableManifest = true
+	}
+
+	return &App{
+		cfg:       cfg,
+		startedAt: time.Now(),
+		inputs:    make(map[string]InputSpec),
+		customMux: http.NewServeMux(),
+		runtimes:  make(map[string]*Runtime),
+	}
+}
+
+// Mount attaches a Module to the application.
+func (a *App) Mount(m Module) error {
+	if m == nil {
+		return fmt.Errorf("app: cannot mount nil module")
+	}
+	if err := m.Mount(a); err != nil {
+		return fmt.Errorf("app: mount module %q: %w", m.Name(), err)
+	}
+	a.moduleNames = append(a.moduleNames, m.Name())
+	return nil
+}
+
+// RegisterInputs registers one or more typed InputDefs on the application.
+func (a *App) RegisterInputs(specs ...InputSpec) {
+	for _, spec := range specs {
+		if spec == nil {
+			continue
+		}
+		if _, exists := a.inputs[spec.Name()]; !exists {
+			a.inputOrder = append(a.inputOrder, spec.Name())
+		}
+		a.inputs[spec.Name()] = spec
+	}
+}
+
+// OnSession registers a wiring callback invoked once per user session to build
+// that session's isolated reactive graph and output bindings.
+func (a *App) OnSession(fn func(rt *Runtime)) {
+	if fn != nil {
+		a.sessionWiring = append(a.sessionWiring, fn)
+	}
+}
+
+// Handle registers an additional application HTTP route and records it in the
+// AppManifest.
+func (a *App) Handle(method, pattern, description string, h http.Handler) {
+	fullPattern := pattern
+	if method != "" && !strings.Contains(pattern, " ") {
+		fullPattern = method + " " + pattern
+	}
+	a.customMux.Handle(fullPattern, h)
+	a.extraRoutes = append(a.extraRoutes, RouteManifest{
+		Method:      method,
+		Pattern:     pattern,
+		Description: description,
+	})
+}
+
+// Close releases infrastructure resources (such as the session store reaper).
+func (a *App) Close() error {
+	if a.cfg.SessionStore != nil {
+		return a.cfg.SessionStore.Close()
+	}
+	return nil
+}
+
+// newRuntime constructs and wires an isolated Runtime hydrated from snap.
+func (a *App) newRuntime(snap *session.Snapshot) *Runtime {
+	sid := ""
+	var initialVals map[string]any
+	if snap != nil {
+		sid = snap.ID
+		initialVals = snap.Values
+	}
+	rt := newRuntimeInstance(sid)
+
+	// Bind all declared inputs first using persisted values or defaults.
+	for _, name := range a.inputOrder {
+		spec := a.inputs[name]
+		var initVal any
+		if initialVals != nil {
+			initVal = initialVals[name]
+		}
+		spec.bindSignal(rt, initVal)
+	}
+
+	// Wire module reactive graphs & outputs.
+	for _, wire := range a.sessionWiring {
+		wire(rt)
+	}
+	return rt
+}
+
+// resolveSession loads or creates a session snapshot and returns its cached
+// (or freshly rehydrated) Runtime.
+func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, error) {
+	ctx := r.Context()
+	sid, err := a.cfg.CookieCodec.Read(r)
+	var snap *session.Snapshot
+
+	if err == nil && sid != "" {
+		snap, err = a.cfg.SessionStore.Load(ctx, sid)
+		if err != nil && !errors.Is(err, session.ErrNotFound) {
+			return nil, err
+		}
+	}
+
+	if snap == nil {
+		newID, err := session.NewID()
+		if err != nil {
+			return nil, err
+		}
+		defaults := make(map[string]any, len(a.inputs))
+		for name, spec := range a.inputs {
+			defaults[name] = spec.DefaultAny()
+		}
+		snap = &session.Snapshot{
+			ID:     newID,
+			Values: defaults,
+		}
+		if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
+			return nil, err
+		}
+		a.cfg.CookieCodec.Write(w, snap.ID)
+	}
+
+	a.rtMu.RLock()
+	rt, ok := a.runtimes[snap.ID]
+	a.rtMu.RUnlock()
+	if ok {
+		return rt, nil
+	}
+
+	a.rtMu.Lock()
+	defer a.rtMu.Unlock()
+	if rt, ok := a.runtimes[snap.ID]; ok {
+		return rt, nil
+	}
+	rt = a.newRuntime(snap)
+	// Prime outputs once so dynamic ReadCtx edges exist before first input POST.
+	_, _ = rt.EvalOutputs(ctx)
+	a.runtimes[snap.ID] = rt
+	return rt, nil
+}
+
+// Handler returns the complete net/http.Handler for this Pulse application,
+// including embedded assets, CSRF protection, request IDs, panic recovery,
+// /healthz, optional /_pulse/manifest, and reactive HTMX endpoints.
+func (a *App) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Embedded Pulse static assets (htmx.min.js, bulma.min.css, pulse.css).
+	mux.Handle("GET /_pulse/assets/", http.StripPrefix("/_pulse/assets/", assets.Handler(a.cfg.DevMode)))
+
+	// Operational health endpoint.
+	mux.HandleFunc("GET /healthz", a.handleHealth)
+
+	// Optional machine-readable AppManifest endpoint for developers & AI agents.
+	if a.cfg.EnableManifest {
+		mux.HandleFunc("GET /_pulse/manifest", a.handleManifest)
+	}
+
+	// Dev-mode live-reload SSE stream (reconnects when pulse dev restarts the server).
+	if a.cfg.DevMode {
+		mux.HandleFunc("GET /_pulse/dev/reload", a.handleDevReload)
+	}
+
+	// Reactive HTMX input endpoints.
+	mux.HandleFunc("POST /_pulse/input/{name}", a.handleSingleInput)
+	mux.HandleFunc("POST /_pulse/inputs", a.handleBatchInputs)
+	mux.HandleFunc("POST /_pulse/reset", a.handleReset)
+
+	// Main application page + fallback to custom routes.
+	mux.HandleFunc("GET /{$}", a.handleIndex)
+	mux.Handle("/", a.customMux)
+
+	// Protect state-changing requests with Go stdlib CrossOriginProtection.
+	csrf := http.NewCrossOriginProtection()
+	protected := csrf.Handler(mux)
+
+	return withOperationalMiddleware(a.cfg.Logger, a.cfg.DevMode, protected)
+}
+
+func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if a.cfg.Renderer == nil {
+		http.Error(w, "pulse: no Renderer configured", http.StatusInternalServerError)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), a.cfg.RequestTimeout)
+	defer cancel()
+
+	rt, err := a.resolveSession(w, r.WithContext(ctx))
+	if err != nil {
+		a.writeServerError(w, r, err)
+		return
+	}
+
+	rt.mu.Lock()
+	outputs, evalErr := rt.EvalOutputs(ctx)
+	inputs := rt.Values()
+	graphSnap := rt.Graph.Inspect()
+	mermaid := rt.Graph.Mermaid()
+	rt.mu.Unlock()
+
+	if evalErr != nil {
+		a.writeServerError(w, r, evalErr)
+		return
+	}
+
+	data := PageData{
+		AppName:     a.cfg.Name,
+		Version:     a.cfg.Version,
+		Description: a.cfg.Description,
+		DevMode:     a.cfg.DevMode,
+		SessionID:   rt.SessionID,
+		RequestID:   RequestIDFromContext(ctx),
+		Inputs:      inputs,
+		Outputs:     outputs,
+		Graph:       graphSnap,
+		Mermaid:     mermaid,
+	}
+
+	body, err := a.cfg.Renderer.RenderPage(ctx, a.cfg.IndexPage, data)
+	if err != nil {
+		a.writeServerError(w, r, err)
+		return
+	}
+	htmx.WriteHTML(w, http.StatusOK, body)
+}
+
+func (a *App) handleSingleInput(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := r.ParseForm(); err != nil {
+		htmx.WriteValidationError(w, renderFieldError(name, "Malformed form payload"))
+		return
+	}
+	rawVal := r.FormValue(name)
+	// Support checkbox inputs that omit value when unchecked.
+	if spec, ok := a.inputs[name]; ok && spec.Kind() == InputKindBool && !r.Form.Has(name) {
+		rawVal = "false"
+	}
+	a.applyInputMap(w, r, map[string]string{name: rawVal})
+}
+
+func (a *App) handleBatchInputs(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		htmx.WriteValidationError(w, renderFieldError("form", "Malformed form payload"))
+		return
+	}
+	updates := make(map[string]string, len(r.Form))
+	for name := range r.Form {
+		if _, known := a.inputs[name]; known {
+			updates[name] = r.FormValue(name)
+		}
+	}
+	a.applyInputMap(w, r, updates)
+}
+
+func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates map[string]string) {
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(r.Context(), a.cfg.RequestTimeout)
+	defer cancel()
+
+	// Validate all submitted inputs before mutating the reactive graph.
+	parsed := make(map[string]any, len(rawUpdates))
+	validationErrors := make(map[string]string)
+	for name, raw := range rawUpdates {
+		spec, ok := a.inputs[name]
+		if !ok {
+			validationErrors[name] = fmt.Sprintf("unknown input %q", name)
+			continue
+		}
+		val, err := spec.Parse(raw)
+		if err != nil {
+			validationErrors[name] = err.Error()
+			continue
+		}
+		parsed[name] = val
+	}
+
+	if len(validationErrors) > 0 {
+		var buf bytes.Buffer
+		keys := make([]string, 0, len(validationErrors))
+		for k := range validationErrors {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			buf.Write(renderFieldError(k, validationErrors[k]))
+		}
+		htmx.WriteValidationError(w, buf.Bytes())
+		return
+	}
+
+	rt, err := a.resolveSession(w, r.WithContext(ctx))
+	if err != nil {
+		a.writeServerError(w, r, err)
+		return
+	}
+
+	rt.mu.Lock()
+	cs, batchErr := rt.Graph.Batch(ctx, func() error {
+		for name, val := range parsed {
+			setter, ok := rt.setters[name]
+			if !ok {
+				return fmt.Errorf("signal %q not bound in session", name)
+			}
+			if _, err := setter.setAny(ctx, val); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if batchErr != nil {
+		rt.mu.Unlock()
+		a.writeServerError(w, r, batchErr)
+		return
+	}
+
+	// Render ONLY outputs that were actually invalidated by this change set.
+	var oobBuf bytes.Buffer
+	// Clear inline validation error slots for updated fields.
+	for name := range parsed {
+		oobBuf.WriteString(htmx.WrapOOB("div", "error-"+name, "innerHTML", ""))
+	}
+
+	var invalidatedOutputs, skippedOutputs []string
+	for _, out := range rt.orderedOutputs() {
+		if !cs.HasInvalidated(out.nodeID()) {
+			skippedOutputs = append(skippedOutputs, out.ID)
+			continue
+		}
+		invalidatedOutputs = append(invalidatedOutputs, out.ID)
+		val, err := out.computed.GetContext(ctx)
+		if err != nil {
+			rt.mu.Unlock()
+			a.writeServerError(w, r, fmt.Errorf("output %q: %w", out.ID, err))
+			return
+		}
+		if a.cfg.Renderer != nil {
+			frag, err := a.cfg.Renderer.RenderFragment(ctx, out.Template, val)
+			if err != nil {
+				rt.mu.Unlock()
+				a.writeServerError(w, r, fmt.Errorf("render output %q: %w", out.ID, err))
+				return
+			}
+			oobBuf.WriteString(htmx.WrapOOB("div", out.TargetID, out.Swap, string(frag)))
+		}
+	}
+
+	snap := &session.Snapshot{
+		ID:     rt.SessionID,
+		Values: rt.Values(),
+	}
+	rt.mu.Unlock()
+
+	if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
+		a.cfg.Logger.Warn("pulse: failed saving session snapshot", "session_id", rt.SessionID, "err", err)
+	}
+
+	if !htmx.IsHTMX(r) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+
+	trace := UpdateTrace{
+		Epoch:              cs.Epoch,
+		ChangedSignals:     cs.ChangedSignals,
+		InvalidatedOutputs: invalidatedOutputs,
+		SkippedOutputs:     skippedOutputs,
+		DurationMicros:     time.Since(start).Microseconds(),
+	}
+	_ = htmx.TriggerJSON(w, map[string]any{"pulse:updated": trace})
+	htmx.WriteHTML(w, http.StatusOK, oobBuf.Bytes())
+}
+
+func (a *App) handleReset(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if sid, err := a.cfg.CookieCodec.Read(r); err == nil && sid != "" {
+		_ = a.cfg.SessionStore.Delete(ctx, sid)
+		a.rtMu.Lock()
+		delete(a.runtimes, sid)
+		a.rtMu.Unlock()
+	}
+	a.cfg.CookieCodec.Clear(w)
+	htmx.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (a *App) handleHealth(w http.ResponseWriter, r *http.Request) {
+	a.rtMu.RLock()
+	activeRuntimes := len(a.runtimes)
+	a.rtMu.RUnlock()
+
+	resp := map[string]any{
+		"status":          "ok",
+		"app":             a.cfg.Name,
+		"version":         a.cfg.Version,
+		"uptime_seconds":  int64(time.Since(a.startedAt).Seconds()),
+		"active_sessions": activeRuntimes,
+	}
+	if ms, ok := a.cfg.SessionStore.(*session.MemoryStore); ok {
+		resp["stored_sessions"] = ms.Count()
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (a *App) handleManifest(w http.ResponseWriter, r *http.Request) {
+	manifest := a.Manifest(r.Context())
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(manifest)
+}
+
+func (a *App) handleDevReload(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	fmt.Fprintf(w, "event: ready\ndata: %d\n\n", a.startedAt.UnixNano())
+	fl.Flush()
+
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			fmt.Fprint(w, ": keepalive\n\n")
+			fl.Flush()
+		}
+	}
+}
+
+func (a *App) writeServerError(w http.ResponseWriter, r *http.Request, err error) {
+	reqID := RequestIDFromContext(r.Context())
+	a.cfg.Logger.Error("pulse: request failed", "request_id", reqID, "path", r.URL.Path, "err", err)
+	msg := fmt.Sprintf("Something went wrong (request %s).", reqID)
+	if a.cfg.DevMode {
+		msg = fmt.Sprintf("Pulse error (request %s): %s", reqID, err.Error())
+	}
+	body := fmt.Sprintf(`<div id="pulse-global-error" hx-swap-oob="innerHTML"><div class="notification is-danger is-light">%s</div></div>`, html.EscapeString(msg))
+	htmx.WriteHTML(w, http.StatusInternalServerError, []byte(body))
+}
+
+func renderFieldError(inputName, message string) []byte {
+	inner := fmt.Sprintf(`<p class="pulse-field-error">%s</p>`, html.EscapeString(message))
+	return []byte(htmx.WrapOOB("div", "error-"+inputName, "innerHTML", inner))
+}
+
+// ListenAndServe starts the HTTP server on addr and shuts down gracefully when
+// ctx is cancelled or SIGINT/SIGTERM is received.
+func (a *App) ListenAndServe(ctx context.Context, addr string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           a.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		a.cfg.Logger.Info("pulse server listening",
+			"app", a.cfg.Name,
+			"addr", addr,
+			"dev_mode", a.cfg.DevMode,
+			"manifest_enabled", a.cfg.EnableManifest,
+		)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+			return
+		}
+		errCh <- nil
+	}()
+
+	select {
+	case err := <-errCh:
+		_ = a.Close()
+		return err
+	case <-sigCtx.Done():
+		a.cfg.Logger.Info("pulse server shutting down gracefully")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), a.cfg.ShutdownTimeout)
+		defer cancel()
+		shutdownErr := srv.Shutdown(shutdownCtx)
+		closeErr := a.Close()
+		if shutdownErr != nil {
+			return shutdownErr
+		}
+		return closeErr
+	}
+}
