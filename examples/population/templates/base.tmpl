@@ -6,6 +6,7 @@
   <title>{{.AppName}}</title>
   <link rel="stylesheet" href="/_pulse/assets/bulma.min.css">
   <link rel="stylesheet" href="/_pulse/assets/pulse.css">
+  <script src="/_pulse/assets/pulse.js"></script>
   <script src="/_pulse/assets/htmx.min.js" defer></script>
 </head>
 <body>
@@ -25,6 +26,9 @@
             <span id="pulse-trace-pill" class="pulse-pill pulse-pill-muted" title="Last reactive graph evaluation trace">
               Graph ready · Epoch {{.Graph.Epoch}}
             </span>
+          </div>
+          <div class="navbar-item">
+            <button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button>
           </div>
           <div class="navbar-item">
             <a class="button is-small is-light" href="/_pulse/manifest" target="_blank" rel="noopener">

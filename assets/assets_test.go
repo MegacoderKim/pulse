@@ -12,7 +12,7 @@ import (
 
 func TestStaticFSEmbeddedFiles(t *testing.T) {
 	fsys := assets.StaticFS()
-	for _, name := range []string{"htmx.min.js", "bulma.min.css", "pulse.css"} {
+	for _, name := range []string{"htmx.min.js", "bulma.min.css", "pulse.css", "pulse.js"} {
 		data, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			t.Fatalf("expected embedded %s: %v", name, err)

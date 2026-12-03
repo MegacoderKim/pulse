@@ -177,20 +177,28 @@ func main() {
   <title>{{.AppName}}</title>
   <link rel="stylesheet" href="/_pulse/assets/bulma.min.css">
   <link rel="stylesheet" href="/_pulse/assets/pulse.css">
+  <script src="/_pulse/assets/pulse.js"></script>
   <script src="/_pulse/assets/htmx.min.js" defer></script>
 </head>
 <body>
+  <nav class="navbar pulse-navbar">
+    <div class="container is-max-desktop">
+      <div class="navbar-brand">
+        <a class="navbar-item" href="/"><span class="pulse-brand-badge"><span class="pulse-brand-dot"></span><span>{{.AppName}}</span></span></a>
+      </div>
+      <div class="navbar-menu is-active">
+        <div class="navbar-end">
+          <div class="navbar-item"><button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button></div>
+        </div>
+      </div>
+    </div>
+  </nav>
   <section class="section">
     <div class="container is-max-desktop">
       <div id="pulse-global-error"></div>
       {{template "content" .}}
     </div>
   </section>
-  <script>
-    document.addEventListener("htmx:beforeSwap", function(e) {
-      if (e.detail.xhr.status === 422) { e.detail.shouldSwap = true; e.detail.isError = false; }
-    });
-  </script>
 </body>
 </html>{{end}}
 `,

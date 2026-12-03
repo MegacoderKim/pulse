@@ -29,12 +29,13 @@ cleanup() {
 
 trap cleanup INT TERM EXIT
 
-echo "Building all 5 Pulse examples..."
+echo "Building all 6 Pulse examples..."
 go build -o "$TMP_BIN/population"       ./examples/population
 go build -o "$TMP_BIN/task-stream"      ./examples/task-stream
 go build -o "$TMP_BIN/csv-explorer"     ./examples/csv-explorer
 go build -o "$TMP_BIN/incident-console" ./examples/incident-console
 go build -o "$TMP_BIN/multi-app"        ./examples/multi-app
+go build -o "$TMP_BIN/charts-studio"    ./examples/charts-studio
 
 start_bin() {
   local bin="$1"
@@ -52,15 +53,17 @@ start_bin task-stream      8081
 start_bin csv-explorer     8082
 start_bin incident-console 8083
 start_bin multi-app        8084
+start_bin charts-studio    8085
 
 echo ""
 echo "=========================================================="
-echo " All 5 Pulse examples are running locally (no Docker):"
+echo " All 6 Pulse examples are running locally (no Docker):"
 echo "   1. Population Projection : http://localhost:8080"
 echo "   2. SSE Task Runner       : http://localhost:8081"
 echo "   3. CSV Data Explorer     : http://localhost:8082"
 echo "   4. Incident Ops Console  : http://localhost:8083"
 echo "   5. Multi-App Suite       : http://localhost:8084"
+echo "   6. Charts Studio (6 SVG) : http://localhost:8085"
 echo " Press Ctrl-C to stop all servers cleanly."
 echo "=========================================================="
 echo ""

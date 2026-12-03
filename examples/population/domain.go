@@ -320,8 +320,8 @@ func buildProjectionSVG(series []YearPoint, scenarioLabel string) string {
 	for i := 0; i <= ticks; i++ {
 		val := yMin + (yMax-yMin)*float64(i)/float64(ticks)
 		y := yOf(val)
-		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#e5e8f0" stroke-width="1"/>`, padLeft, y, width-padRight, y)
-		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="end" fill="#64748b" font-size="11" font-family="inherit">%.1fM</text>`, padLeft-8, y+4, val)
+		fmt.Fprintf(&b, `<line class="pulse-svg-grid" x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke-width="1"/>`, padLeft, y, width-padRight, y)
+		fmt.Fprintf(&b, `<text class="pulse-svg-axis" x="%.1f" y="%.1f" text-anchor="end" font-size="11" font-family="inherit">%.1fM</text>`, padLeft-8, y+4, val)
 	}
 
 	// Build polyline paths for baseline and scenario.
@@ -356,8 +356,8 @@ func buildProjectionSVG(series []YearPoint, scenarioLabel string) string {
 		pt := series[idx]
 		x := xOf(idx)
 		y := yOf(pt.PopulationM)
-		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="4" fill="#ffffff" stroke="#4f46e5" stroke-width="2.5"><title>%d: %.2fM</title></circle>`, x, y, pt.Year, pt.PopulationM)
-		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="#64748b" font-size="11" font-family="inherit">%d</text>`, x, height-14, pt.Year)
+		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="4" fill="var(--pulse-surface)" stroke="#6366f1" stroke-width="2.5"><title>%d: %.2fM</title></circle>`, x, y, pt.Year, pt.PopulationM)
+		fmt.Fprintf(&b, `<text class="pulse-svg-axis" x="%.1f" y="%.1f" text-anchor="middle" font-size="11" font-family="inherit">%d</text>`, x, height-14, pt.Year)
 	}
 
 	// Endpoint value callout.
@@ -368,14 +368,14 @@ func buildProjectionSVG(series []YearPoint, scenarioLabel string) string {
 	if labelY < padTop+12 {
 		labelY = ly + 18
 	}
-	fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="end" fill="#312e81" font-size="12" font-weight="700" font-family="inherit">%.2fM</text>`, lx, labelY, last.PopulationM)
+	fmt.Fprintf(&b, `<text class="pulse-svg-label" x="%.1f" y="%.1f" text-anchor="end" font-size="12" font-weight="700" font-family="inherit">%.2fM</text>`, lx, labelY, last.PopulationM)
 
 	// Legend top-left inside plot area.
 	fmt.Fprintf(&b, `<g transform="translate(%.1f, %.1f)">`, padLeft+8, padTop+4)
-	b.WriteString(`<line x1="0" y1="6" x2="18" y2="6" stroke="#4f46e5" stroke-width="3"/>`)
-	fmt.Fprintf(&b, `<text x="24" y="10" fill="#0f172a" font-size="11" font-weight="600">%s</text>`, template.HTMLEscapeString(scenarioLabel))
+	b.WriteString(`<line x1="0" y1="6" x2="18" y2="6" stroke="#6366f1" stroke-width="3"/>`)
+	fmt.Fprintf(&b, `<text class="pulse-svg-label" x="24" y="10" font-size="11" font-weight="600">%s</text>`, template.HTMLEscapeString(scenarioLabel))
 	b.WriteString(`<line x1="175" y1="6" x2="193" y2="6" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4,4"/>`)
-	b.WriteString(`<text x="199" y="10" fill="#64748b" font-size="11">Steady Baseline</text>`)
+	b.WriteString(`<text class="pulse-svg-axis" x="199" y="10" font-size="11">Steady Baseline</text>`)
 	b.WriteString(`</g>`)
 
 	b.WriteString(`</svg>`)

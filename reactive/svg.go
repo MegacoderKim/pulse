@@ -82,12 +82,12 @@ func (g *Graph) SVG() string {
 
 	// Compact top legend.
 	b.WriteString(`<g transform="translate(20, 12)">`)
-	b.WriteString(`<rect x="0" y="0" width="12" height="12" rx="6" fill="#eef2ff" stroke="#6366f1" stroke-width="1.4"/>`)
-	b.WriteString(`<text x="18" y="10" fill="#475569" font-size="11" font-weight="600" font-family="inherit">Signal (input)</text>`)
-	b.WriteString(`<rect x="122" y="0" width="12" height="12" rx="3" fill="#ffffff" stroke="#4f46e5" stroke-width="1.4"/>`)
-	b.WriteString(`<text x="140" y="10" fill="#475569" font-size="11" font-weight="600" font-family="inherit">Computed (memoized)</text>`)
-	b.WriteString(`<rect x="292" y="0" width="12" height="12" rx="3" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>`)
-	b.WriteString(`<text x="310" y="10" fill="#475569" font-size="11" font-weight="600" font-family="inherit">Output (HTMX OOB)</text>`)
+	b.WriteString(`<rect class="pulse-svg-node-signal" x="0" y="0" width="12" height="12" rx="6" stroke-width="1.4"/>`)
+	b.WriteString(`<text class="pulse-svg-axis" x="18" y="10" font-size="11" font-weight="600" font-family="inherit">Signal (input)</text>`)
+	b.WriteString(`<rect class="pulse-svg-node-computed" x="122" y="0" width="12" height="12" rx="3" stroke-width="1.4"/>`)
+	b.WriteString(`<text class="pulse-svg-axis" x="140" y="10" font-size="11" font-weight="600" font-family="inherit">Computed (memoized)</text>`)
+	b.WriteString(`<rect class="pulse-svg-node-output" x="292" y="0" width="12" height="12" rx="3" stroke-width="1.4"/>`)
+	b.WriteString(`<text class="pulse-svg-axis" x="310" y="10" font-size="11" font-weight="600" font-family="inherit">Output (HTMX OOB)</text>`)
 	b.WriteString(`</g>`)
 
 	// Smooth cubic Bezier edges behind nodes.
@@ -100,33 +100,31 @@ func (g *Graph) SVG() string {
 		x1, y1 := from.x+boxW, from.y+boxH/2.0
 		x2, y2 := to.x-2, to.y+boxH/2.0
 		cx := (x1 + x2) / 2.0
-		fmt.Fprintf(&b, `<path d="M %.1f %.1f C %.1f %.1f, %.1f %.1f, %.1f %.1f" fill="none" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#pulseArrow)"/>`,
+		fmt.Fprintf(&b, `<path class="pulse-svg-edge" d="M %.1f %.1f C %.1f %.1f, %.1f %.1f, %.1f %.1f" fill="none" stroke-width="1.6" marker-end="url(#pulseArrow)"/>`,
 			x1, y1, cx, y1, cx, y2, x2, y2)
 	}
 
-	// Draw nodes.
+	// Draw nodes using theme-aware CSS classes (works in both light & dark mode).
 	for _, col := range activeCols {
 		for _, n := range col {
 			p := coords[n.ID]
-			fill, stroke, textCol, rx := "#f8fafc", "#cbd5e1", "#0f172a", 6.0
+			cls, rx := "pulse-svg-node-computed", 6.0
 			switch {
 			case n.Kind == KindSignal:
-				fill, stroke, textCol, rx = "#eef2ff", "#6366f1", "#312e81", 16.0
+				cls, rx = "pulse-svg-node-signal", 16.0
 			case n.Kind == KindEffect:
-				fill, stroke, textCol, rx = "#fef3c7", "#d97706", "#78350f", 4.0
+				cls, rx = "pulse-svg-node-effect", 4.0
 			case strings.HasPrefix(n.ID, "out:"):
-				fill, stroke, textCol, rx = "#f0fdfa", "#0d9488", "#134e4a", 6.0
-			default:
-				fill, stroke, textCol, rx = "#ffffff", "#4f46e5", "#1e1b4b", 6.0
+				cls, rx = "pulse-svg-node-output", 6.0
 			}
 			label := strings.TrimPrefix(n.ID, "out:")
 			if len(label) > 22 {
 				label = label[:21] + "…"
 			}
-			fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f" fill="%s" stroke="%s" stroke-width="1.6"><title>%s (%s)</title></rect>`,
-				p.x, p.y, boxW, boxH, rx, fill, stroke, html.EscapeString(n.ID), n.Kind)
-			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="%s" font-size="11.5" font-weight="600" font-family="inherit">%s</text>`,
-				p.x+boxW/2.0, p.y+boxH/2.0+4.0, textCol, html.EscapeString(label))
+			fmt.Fprintf(&b, `<rect class="%s" x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f" stroke-width="1.6"><title>%s (%s)</title></rect>`,
+				cls, p.x, p.y, boxW, boxH, rx, html.EscapeString(n.ID), n.Kind)
+			fmt.Fprintf(&b, `<text class="pulse-svg-label" x="%.1f" y="%.1f" text-anchor="middle" font-size="11.5" font-weight="600" font-family="inherit">%s</text>`,
+				p.x+boxW/2.0, p.y+boxH/2.0+4.0, html.EscapeString(label))
 		}
 	}
 

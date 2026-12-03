@@ -32,7 +32,7 @@ jobs:
       - name: Reactive Kernel Benchmark Smoke
         run: go test -run=^$ -bench=. -benchtime=200ms -benchmem ./reactive/...
 
-      - name: Build CLI & All 5 Examples (Linux + macOS Cross-Compile Check)
+      - name: Build CLI & All 6 Examples (Linux + macOS Cross-Compile Check)
         run: |
           go build ./cmd/pulse
           go build ./examples/population
@@ -40,7 +40,8 @@ jobs:
           go build ./examples/csv-explorer
           go build ./examples/incident-console
           go build ./examples/multi-app
-          GOOS=darwin GOARCH=arm64 go build ./cmd/pulse ./examples/population
+          go build ./examples/charts-studio
+          GOOS=darwin GOARCH=arm64 go build ./cmd/pulse ./examples/population ./examples/charts-studio
 
   docs-check:
     name: MkDocs Strict Build

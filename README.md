@@ -53,24 +53,25 @@ a.OnSession(func(rt *app.Runtime) {
 
 ---
 
-## Run All 5 Examples Locally (No Docker)
+## Run All 6 Examples Locally (No Docker)
 
 ```bash
 git clone https://github.com/MegacoderKim/pulse.git
 cd pulse
 
-# Launch all 5 examples at once (Ctrl-C stops all of them cleanly)
+# Launch all 6 examples at once (Ctrl-C stops all of them cleanly)
 make examples
 # or directly: ./scripts/run-examples.sh
 ```
 
 | # | Example | Local URL | Capabilities Showcased |
 |---:|---|---|---|
-| 1 | **Population Projection** | `http://localhost:8080` | Memoized SVG chart, 8 selective OOB outputs, live trace pill & DAG SVG |
+| 1 | **Population Projection** | `http://localhost:8080` | Memoized SVG chart, 8 selective OOB outputs, dark mode, live trace & DAG SVG |
 | 2 | **SSE Background Task Runner** | `http://localhost:8081` | Non-blocking `reactive.Task[T]` Monte Carlo simulation + live SSE progress |
 | 3 | **CSV Data Explorer** | `http://localhost:8082` | Multipart CSV upload Action, live filter/sort table, category bars |
 | 4 | **Incident Ops Console** | `http://localhost:8083` | Anvil-style RBAC Actions, `events.Bus` audit log, `app.Namespace` SLA cards |
 | 5 | **Multi-App Suite** | `http://localhost:8084` | `/pricing/` & `/capacity/` multi-mount, durable `FileStore`, URL bookmarks, `/metrics` |
+| 6 | **Charts Studio** | `http://localhost:8085` | 6 complex SVG charts (Candlestick+SMA+Volume, Forecast Fan, 7×24 Heatmap, OLS Bubble Scatter, Waterfall, Donut) + Dark Mode |
 
 Or run a single example directly:
 

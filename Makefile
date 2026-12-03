@@ -28,3 +28,4 @@ build:
 	go build -o bin/csv-explorer ./examples/csv-explorer
 	go build -o bin/incident-console ./examples/incident-console
 	go build -o bin/multi-app ./examples/multi-app
+	go build -o bin/charts-studio ./examples/charts-studio

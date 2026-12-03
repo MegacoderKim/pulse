@@ -1,10 +1,12 @@
 /* Pulse theme layer on top of Bulma 1.0
- * Clean, high-contrast editorial dashboard aesthetic without generic Bulma defaults.
+ * Supports automatic and manual Light / Dark mode via html[data-theme="light"|"dark"].
  */
 
-:root {
+:root,
+html[data-theme="light"] {
   --pulse-bg: #f6f7fb;
   --pulse-surface: #ffffff;
+  --pulse-surface-alt: #f8fafc;
   --pulse-border: #e5e8f0;
   --pulse-ink: #0f172a;
   --pulse-muted: #5b6476;
@@ -12,10 +14,38 @@
   --pulse-accent-soft: #eef2ff;
   --pulse-accent-hover: #4338ca;
   --pulse-teal: #0d9488;
+  --pulse-teal-soft: #f0fdfa;
   --pulse-amber: #d97706;
+  --pulse-amber-soft: #fef3c7;
   --pulse-danger: #dc2626;
+  --pulse-rose: #e11d48;
+  --pulse-grid: #e5e8f0;
+  --pulse-axis: #64748b;
+  --pulse-edge: #94a3b8;
   --pulse-radius: 12px;
   --pulse-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+html[data-theme="dark"] {
+  --pulse-bg: #0b1120;
+  --pulse-surface: #111827;
+  --pulse-surface-alt: #1e293b;
+  --pulse-border: #1f2937;
+  --pulse-ink: #f1f5f9;
+  --pulse-muted: #94a3b8;
+  --pulse-accent: #818cf8;
+  --pulse-accent-soft: rgba(129, 140, 248, 0.16);
+  --pulse-accent-hover: #a5b4fc;
+  --pulse-teal: #2dd4bf;
+  --pulse-teal-soft: rgba(45, 212, 191, 0.14);
+  --pulse-amber: #fbbf24;
+  --pulse-amber-soft: rgba(251, 191, 36, 0.14);
+  --pulse-danger: #f87171;
+  --pulse-rose: #fb7185;
+  --pulse-grid: #1e293b;
+  --pulse-axis: #94a3b8;
+  --pulse-edge: #64748b;
+  --pulse-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 6px 20px rgba(0, 0, 0, 0.28);
 }
 
 html, body {
@@ -23,12 +53,18 @@ html, body {
   color: var(--pulse-ink);
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 .pulse-navbar {
   background: var(--pulse-surface);
   border-bottom: 1px solid var(--pulse-border);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.pulse-navbar .navbar-item,
+.pulse-navbar .navbar-link {
+  color: var(--pulse-ink);
 }
 
 .pulse-brand-badge {
@@ -54,6 +90,7 @@ html, body {
   border-radius: var(--pulse-radius);
   box-shadow: var(--pulse-shadow);
   padding: 1.25rem 1.35rem;
+  transition: background-color 180ms ease, border-color 180ms ease;
 }
 
 .pulse-card-header {
@@ -65,7 +102,7 @@ html, body {
 }
 
 .pulse-card-title {
-  font-size: 0.875rem;
+  font-size: 0.85rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -84,15 +121,15 @@ html, body {
   border-radius: var(--pulse-radius);
   padding: 1rem 1.15rem;
   box-shadow: var(--pulse-shadow);
-  transition: border-color 150ms ease, transform 150ms ease;
+  transition: border-color 150ms ease, transform 150ms ease, background-color 180ms ease;
 }
 
 .pulse-kpi:hover {
-  border-color: #cbd5e1;
+  border-color: var(--pulse-accent);
 }
 
 .pulse-kpi-label {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -100,7 +137,7 @@ html, body {
 }
 
 .pulse-kpi-value {
-  font-size: 1.75rem;
+  font-size: 1.7rem;
   font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--pulse-ink);
@@ -114,17 +151,10 @@ html, body {
   margin-top: 0.2rem;
 }
 
-.pulse-kpi-accent {
-  color: var(--pulse-accent);
-}
-
-.pulse-kpi-positive {
-  color: var(--pulse-teal);
-}
-
-.pulse-kpi-warning {
-  color: var(--pulse-amber);
-}
+.pulse-kpi-accent { color: var(--pulse-accent); }
+.pulse-kpi-positive { color: var(--pulse-teal); }
+.pulse-kpi-warning { color: var(--pulse-amber); }
+.pulse-kpi-danger { color: var(--pulse-rose); }
 
 /* Form controls */
 .pulse-control-group {
@@ -167,7 +197,45 @@ html, body {
   font-weight: 500;
 }
 
-/* Chart container */
+/* Dark mode table & Bulma overrides */
+html[data-theme="dark"] .table {
+  background-color: transparent;
+  color: var(--pulse-ink);
+}
+
+html[data-theme="dark"] .table.is-hoverable tbody tr:hover {
+  background-color: rgba(148, 163, 184, 0.08);
+}
+
+html[data-theme="dark"] .table td,
+html[data-theme="dark"] .table th {
+  border-color: var(--pulse-border);
+  color: var(--pulse-ink);
+}
+
+html[data-theme="dark"] .button.is-light {
+  background-color: var(--pulse-surface-alt);
+  color: var(--pulse-ink);
+  border-color: var(--pulse-border);
+}
+
+html[data-theme="dark"] .button.is-light:hover {
+  background-color: #273549;
+}
+
+html[data-theme="dark"] .input,
+html[data-theme="dark"] .select select {
+  background-color: var(--pulse-surface-alt);
+  color: var(--pulse-ink);
+  border-color: var(--pulse-border);
+}
+
+html[data-theme="dark"] code {
+  background-color: var(--pulse-surface-alt);
+  color: var(--pulse-accent);
+}
+
+/* Chart container & theme-aware SVG styling */
 .pulse-chart-wrap {
   width: 100%;
   overflow-x: auto;
@@ -178,6 +246,15 @@ html, body {
   height: auto;
   display: block;
 }
+
+.pulse-svg-grid { stroke: var(--pulse-grid); }
+.pulse-svg-axis { fill: var(--pulse-axis); }
+.pulse-svg-label { fill: var(--pulse-ink); }
+.pulse-svg-edge { stroke: var(--pulse-edge); }
+.pulse-svg-node-signal { fill: var(--pulse-accent-soft); stroke: var(--pulse-accent); }
+.pulse-svg-node-computed { fill: var(--pulse-surface); stroke: var(--pulse-accent); }
+.pulse-svg-node-output { fill: var(--pulse-teal-soft); stroke: var(--pulse-teal); }
+.pulse-svg-node-effect { fill: var(--pulse-amber-soft); stroke: var(--pulse-amber); }
 
 .pulse-table {
   font-variant-numeric: tabular-nums;
@@ -205,22 +282,10 @@ html, body {
   opacity: 1;
 }
 
-.pulse-flash {
-  animation: pulseHighlight 360ms ease-out;
-}
-
-@keyframes pulseHighlight {
-  0% {
-    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.25);
-  }
-  100% {
-    box-shadow: var(--pulse-shadow);
-  }
-}
-
 .pulse-graph-pre {
   background: #0f172a;
   color: #e2e8f0;
+  border: 1px solid var(--pulse-border);
   border-radius: 8px;
   padding: 0.9rem 1rem;
   font-size: 0.78rem;
@@ -241,6 +306,13 @@ html, body {
 }
 
 .pulse-pill-muted {
-  background: #f1f5f9;
+  background: var(--pulse-surface-alt);
   color: var(--pulse-muted);
+}
+
+.pulse-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
 }

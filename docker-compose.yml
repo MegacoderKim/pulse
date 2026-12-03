@@ -61,6 +61,17 @@ services:
       retries: 3
     restart: unless-stopped
 
+  charts-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP: ./examples/charts-studio
+    ports:
+      - "8085:8080"
+    command: ["--addr", ":8080"]
+    restart: unless-stopped
+
   docs:
     image: squidfunk/mkdocs-material:9
     profiles: ["docs"]

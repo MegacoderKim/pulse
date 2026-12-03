@@ -1,0 +1,17 @@
+{{define "val_badge"}}<span>{{.}}</span>{{end}}
+
+{{define "candlestick_panel"}}
+<div class="pulse-card-header">
+  <span class="pulse-card-title">{{.Ticker}} · OHLC Candlestick, Dual SMA &amp; Volume</span>
+  <span class="pulse-pill">${{fmtFloat 2 .Last}} ({{if .Up}}+{{end}}{{fmtFloat 1 .Pct}}%)</span>
+</div>
+<div class="pulse-chart-wrap">{{.SVG}}</div>
+{{end}}
+
+{{define "svg_panel"}}
+<div class="pulse-card-header">
+  <span class="pulse-card-title">{{.Title}}</span>
+  <span class="pulse-pill">{{.Badge}}</span>
+</div>
+<div class="pulse-chart-wrap">{{.SVG}}</div>
+{{end}}

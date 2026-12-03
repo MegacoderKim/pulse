@@ -6,6 +6,7 @@
   <title>{{.AppName}}</title>
   <link rel="stylesheet" href="{{if .BasePath}}{{.BasePath}}{{else}}/pricing{{end}}/_pulse/assets/bulma.min.css">
   <link rel="stylesheet" href="{{if .BasePath}}{{.BasePath}}{{else}}/pricing{{end}}/_pulse/assets/pulse.css">
+  <script src="{{if .BasePath}}{{.BasePath}}{{else}}/pricing{{end}}/_pulse/assets/pulse.js"></script>
   <script src="{{if .BasePath}}{{.BasePath}}{{else}}/pricing{{end}}/_pulse/assets/htmx.min.js" defer></script>
 </head>
 <body>
@@ -21,6 +22,7 @@
           <a class="navbar-item is-size-7" href="/pricing/">Pricing App</a>
           <a class="navbar-item is-size-7" href="/capacity/">Capacity App</a>
           <a class="navbar-item is-size-7" href="/metrics" target="_blank">/metrics</a>
+          <div class="navbar-item"><button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button></div>
         </div>
       </div>
     </div>
