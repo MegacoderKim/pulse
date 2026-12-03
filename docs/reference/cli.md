@@ -1,0 +1,52 @@
+# CLI Reference (`cmd/pulse`)
+
+Install or run the Pulse CLI directly from the repository:
+
+```bash
+go install ./cmd/pulse
+# or run without installing:
+go run ./cmd/pulse <command> [flags]
+```
+
+## `pulse new`
+
+Scaffolds a ready-to-run Pulse application with embedded templates, typed inputs, and HTMX OOB wiring.
+
+```bash
+pulse new <app-name> [--module <go-module-path>] [--pulse-dir <local-pulse-repo>]
+```
+
+| Flag | Description |
+|---|---|
+| `--module` | Custom Go module path (defaults to `<app-name>`) |
+| `--pulse-dir` | Adds a local `replace` directive in `go.mod` pointing to a local checkout of Pulse |
+
+Flags may be passed either before or after `<app-name>`.
+
+## `pulse dev`
+
+Watches `.go`, `.tmpl`, `.html`, `.css`, and `go.mod` files using a lightweight zero-dependency Go watcher:
+
+```bash
+pulse dev [--addr :8080] [--dir .] [--interval 500ms]
+```
+
+- Editing `.go` or `go.mod` rebuilds the binary cleanly and restarts it with `PULSE_DEV=1` (connected browsers automatically reload via `/_pulse/dev/reload` SSE).
+- Editing `.tmpl` files is picked up immediately on refresh by `render.TemplateRenderer` (`Reload: true`).
+
+## `pulse inspect`
+
+Fetches `/_pulse/manifest` from a running Pulse app and displays its structure and reactive DAG.
+
+```bash
+pulse inspect [--url http://localhost:8080] [--format text|json|mermaid]
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--url` | `http://localhost:8080` | Base URL of the running Pulse app |
+| `--format` | `text` | Output format: `text`, `json`, or `mermaid` |
+
+## `pulse version`
+
+Prints the installed Pulse CLI version (`pulse v0.1.0`).

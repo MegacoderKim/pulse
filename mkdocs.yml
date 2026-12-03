@@ -1,0 +1,71 @@
+site_name: Pulse
+site_description: Go-native reactive web apps with server-rendered HTML, HTMX, and Bulma.
+site_author: Harrison Kimani
+repo_name: harrisonkimani/pulse
+repo_url: https://github.com/harrisonkimani/pulse
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Quick Start: getting-started/quickstart.md
+      - Pulse vs. Shiny: getting-started/pulse-vs-shiny.md
+  - Core Concepts:
+      - Architecture & ADR-001: architecture/overview.md
+      - Reactive Kernel: guide/reactive-kernel.md
+      - Sessions & Scaling: guide/sessions.md
+      - HTMX & Templates: guide/htmx-templates.md
+      - Manifest & AI Introspection: guide/manifest-introspection.md
+  - Guides & Reference:
+      - Browserless Testing: guide/testing.md
+      - Population Projection Example: examples/population.md
+      - CLI Reference: reference/cli.md

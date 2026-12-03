@@ -1,0 +1,49 @@
+# Architecture & ADR-001
+
+Pulse uses an **onion-style core** with **hexagonal ports and adapters** at infrastructure boundaries—kept lean at 6 zero-dependency Go packages.
+
+## System Layers
+
+```mermaid
+flowchart TB
+  subgraph Edge["Adapters (HTTP / HTMX / Templates / Assets)"]
+    HTMX["htmx/ · render/ · assets/"]
+  end
+  subgraph AppPlane["Application Plane (app/)"]
+    App["App · Module · InputDef[T] · Runtime · Manifest · TestKit"]
+  end
+  subgraph Core["Innermost Reactive Kernel (reactive/)"]
+    Kernel["Graph · ReadCtx · Signal[T] · Computed[T] · Effect · Batch · Task[T]"]
+  end
+  subgraph Ports["Session Port (session/)"]
+    Store["Store (Snapshot) · MemoryStore · CookieCodec"]
+  end
+
+  Edge --> AppPlane
+  AppPlane --> Core
+  AppPlane --> Ports
+```
+
+## Package Layout
+
+```text
+pulse/
+├── reactive/    # Innermost reactive kernel (zero HTTP/HTML/session deps)
+├── session/     # Serializable Snapshot Store port, TTL MemoryStore, HMAC cookies
+├── htmx/        # HTMX 2.0 request/response helpers (OOB, HX-Redirect, 422)
+├── render/      # Application-owned html/template Renderer (embed.FS + bytes.Buffer)
+├── app/         # Modules, typed InputDefs, per-session Runtime, OOB dispatch, Manifest, TestKit
+├── assets/      # Embedded HTMX 2.0.4, Bulma 1.0.2, and Pulse theme CSS
+├── cmd/pulse/   # Developer CLI: pulse new, pulse dev, pulse inspect
+└── examples/
+    └── population/  # Flagship Population Projection dashboard
+```
+
+## Key Decisions (ADR-001)
+
+1. **Unified input endpoint + HTMX OOB dispatch** — Forms and sliders never hardcode which outputs depend on them. They post to `POST /_pulse/input/{name}` with `hx-swap="none"`; the server computes the exact invalidated subgraph and returns all affected fragments via `hx-swap-oob="innerHTML"`.
+2. **Explicit `*reactive.ReadCtx` instead of global stacks** — Go intentionally has no goroutine-local storage. Passing `*reactive.ReadCtx` (which embeds `context.Context`) into `Computed` and `Effect` functions guarantees zero cross-session races, cancellation support, and glitch-free diamond evaluation.
+3. **Immutable `InputDef[T]` vs. per-session `Runtime`** — Applications declare typed input schemas once; `a.OnSession(func(rt *app.Runtime))` instantiates an isolated `reactive.Graph` per user session via `app.Bind(rt, def)`.
+4. **Serializable `Snapshot` persistence** — `session.Store` persists only plain `map[string]any` input snapshots. Live reactive graphs (Go closures, memo caches) rehydrate deterministically from module definitions + snapshot on any replica.
+5. **Runtime-derived `AppManifest`** — Rather than maintaining static YAML or custom agent patch engines, Pulse inspects a primed dry-run `Runtime` to expose typed inputs, outputs, routes, and the exact Mermaid DAG via `GET /_pulse/manifest` and `pulse inspect`.
+6. **Production defaults built in** — Go stdlib `http.NewCrossOriginProtection()` CSRF protection, HTTP `422` field error swaps (preserving last valid signal values), buffered template execution (`bytes.Buffer`), `X-Request-ID`, `slog` logs, `/healthz`, and graceful `SIGINT`/`SIGTERM` shutdown.

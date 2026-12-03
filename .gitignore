@@ -14,6 +14,9 @@ coverage.txt
 cover*.out
 *.prof
 
+# MkDocs build output
+/site/
+
 # OS & editor files
 .DS_Store
 .idea/
