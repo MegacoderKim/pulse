@@ -10,7 +10,7 @@ import (
 	"os"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -26,6 +26,8 @@ func main() {
 		err = runDev(os.Args[2:])
 	case "inspect":
 		err = runInspect(os.Args[2:])
+	case "mcp":
+		err = runMCP(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Printf("pulse v%s\n", version)
 		return
@@ -54,11 +56,13 @@ Commands:
   new <name>      Scaffold a new Pulse application in ./<name>
   dev             Watch .go/.tmpl/.css files, rebuild, and live-reload locally
   inspect         Fetch and display a running Pulse app's manifest & reactive graph
+  mcp             Start a read-only stdio MCP server exposing Pulse introspection tools
   version         Print Pulse CLI version
 
 Examples:
   pulse new metrics-board
   pulse dev --addr :8080
   pulse inspect --url http://localhost:8080 --format mermaid
+  pulse mcp --url http://localhost:8080
 `)
 }

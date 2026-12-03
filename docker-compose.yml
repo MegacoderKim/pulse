@@ -1,0 +1,75 @@
+services:
+  population:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP: ./examples/population
+    ports:
+      - "8080:8080"
+    command: ["--addr", ":8080"]
+    restart: unless-stopped
+
+  task-stream:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP: ./examples/task-stream
+    ports:
+      - "8081:8080"
+    command: ["--addr", ":8080"]
+    restart: unless-stopped
+
+  csv-explorer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP: ./examples/csv-explorer
+    ports:
+      - "8082:8080"
+    command: ["--addr", ":8080"]
+    restart: unless-stopped
+
+  incident-console:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP: ./examples/incident-console
+    ports:
+      - "8083:8080"
+    command: ["--addr", ":8080"]
+    restart: unless-stopped
+
+  multi-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP: ./examples/multi-app
+    ports:
+      - "8084:8080"
+    command: ["--addr", ":8080", "--data", "/data/sessions"]
+    volumes:
+      - pulse-sessions:/data/sessions
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/pricing/healthz > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  docs:
+    image: squidfunk/mkdocs-material:9
+    profiles: ["docs"]
+    working_dir: /docs
+    volumes:
+      - .:/docs
+    ports:
+      - "8000:8000"
+    command: ["serve", "--dev-addr=0.0.0.0:8000"]
+
+volumes:
+  pulse-sessions:

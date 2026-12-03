@@ -1,0 +1,68 @@
+{{define "val_badge"}}<span>{{.}}</span>{{end}}
+
+{{define "csv_kpis"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Matching Rows</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{.RowCount}} <span class="is-size-6 has-text-grey">/ {{.TotalRows}}</span></div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Filtered Revenue</div>
+    <div class="pulse-kpi-value pulse-kpi-positive">${{compactNum .TotalRevenue}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Total Units</div>
+    <div class="pulse-kpi-value">{{.TotalUnits}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Avg Deal Size</div>
+    <div class="pulse-kpi-value">${{compactNum .AvgOrder}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "csv_bars"}}
+<div class="pulse-card-header"><span class="pulse-card-title">Revenue by Category</span></div>
+{{if not .Bars}}
+<p class="is-size-7 has-text-grey">No rows match the current filter.</p>
+{{else}}
+{{range .Bars}}
+<div class="mb-3">
+  <div class="is-flex is-justify-content-space-between is-size-7 mb-1">
+    <strong>{{.Category}}</strong>
+    <span>${{compactNum .Revenue}} ({{fmtFloat 1 .SharePct}}%)</span>
+  </div>
+  <progress class="progress is-small is-link mb-0" value="{{fmtFloat 1 .SharePct}}" max="100"></progress>
+</div>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "csv_table"}}
+<div class="pulse-card-header">
+  <span class="pulse-card-title">Records ({{.RowCount}})</span>
+</div>
+{{if not .Rows}}
+<p class="is-size-7 has-text-grey">Adjust your search or minimum deal size to see matching records.</p>
+{{else}}
+<div class="table-container mb-0">
+  <table class="table is-fullwidth is-hoverable is-narrow pulse-table mb-0">
+    <thead>
+      <tr><th>Date</th><th>Region</th><th>Category</th><th>Product</th><th class="has-text-right">Units</th><th class="has-text-right">Amount</th></tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr>
+        <td>{{.Date}}</td>
+        <td>{{.Region}}</td>
+        <td><span class="tag is-light">{{.Category}}</span></td>
+        <td><strong>{{.Product}}</strong></td>
+        <td class="has-text-right">{{.Units}}</td>
+        <td class="has-text-right">${{fmtFloat 0 .Amount}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+{{end}}

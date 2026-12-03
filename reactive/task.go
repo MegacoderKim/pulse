@@ -31,6 +31,7 @@ type Task[T any] struct {
 	id     string
 	state  *Signal[TaskState[T]]
 	mu     sync.Mutex
+	runSeq uint64
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -64,6 +65,8 @@ func (t *Task[T]) Start(parent context.Context, fn func(ctx context.Context, rep
 	if t.cancel != nil {
 		t.cancel()
 	}
+	t.runSeq++
+	mySeq := t.runSeq
 	runCtx, cancel := context.WithCancel(parent)
 	t.cancel = cancel
 	done := make(chan struct{})
@@ -72,12 +75,18 @@ func (t *Task[T]) Start(parent context.Context, fn func(ctx context.Context, rep
 
 	t.state.Set(TaskState[T]{Status: TaskRunning, Progress: 0})
 
+	isCurrent := func() bool {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return t.runSeq == mySeq
+	}
+
 	go func() {
 		defer close(done)
 		defer cancel()
 
 		reportProgress := func(p float64) {
-			if runCtx.Err() != nil {
+			if runCtx.Err() != nil || !isCurrent() {
 				return
 			}
 			if p < 0 {
@@ -90,6 +99,9 @@ func (t *Task[T]) Start(parent context.Context, fn func(ctx context.Context, rep
 		}
 
 		res, err := fn(runCtx, reportProgress)
+		if !isCurrent() {
+			return
+		}
 		if runCtx.Err() != nil {
 			t.state.Set(TaskState[T]{Status: TaskCancelled, Err: runCtx.Err()})
 			return

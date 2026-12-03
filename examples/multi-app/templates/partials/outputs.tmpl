@@ -1,0 +1,29 @@
+{{define "pricing_summary"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Monthly Total</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">${{fmtFloat 0 .Monthly}}</div>
+    <div class="pulse-kpi-sub">{{.Seats}} seats · {{.Tier}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Annual Run Rate</div>
+    <div class="pulse-kpi-value pulse-kpi-positive">${{fmtFloat 0 .Annual}}</div>
+    <div class="pulse-kpi-sub">URL updates automatically</div>
+  </div>
+</div>
+{{end}}
+
+{{define "capacity_summary"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Recommended Nodes</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{.Nodes}}</div>
+    <div class="pulse-kpi-sub">Handles {{.Effective}} req/s</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Est. Infra Cost</div>
+    <div class="pulse-kpi-value pulse-kpi-positive">${{fmtFloat 0 .MonthlyCost}}/mo</div>
+    <div class="pulse-kpi-sub">FileStore durable session</div>
+  </div>
+</div>
+{{end}}

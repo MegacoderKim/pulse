@@ -127,3 +127,16 @@ func (c *Computed[T]) Dirty() bool {
 	defer c.graph.mu.Unlock()
 	return c.dirty
 }
+
+// Invalidate marks this computed node (and its downstream dependents) dirty so
+// the next Get re-evaluates fresh state (useful after external store mutations).
+func (c *Computed[T]) Invalidate() {
+	c.graph.mu.Lock()
+	defer c.graph.mu.Unlock()
+	c.dirty = true
+	c.graph.epoch++
+	if n, ok := c.graph.nodes[c.id]; ok {
+		n.dirty = true
+	}
+	c.graph.markDownstreamLocked(c.id)
+}

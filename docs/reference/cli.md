@@ -47,6 +47,14 @@ pulse inspect [--url http://localhost:8080] [--format text|json|mermaid]
 | `--url` | `http://localhost:8080` | Base URL of the running Pulse app |
 | `--format` | `text` | Output format: `text`, `json`, or `mermaid` |
 
+## `pulse mcp`
+
+Starts a zero-dependency, read-only JSON-RPC 2.0 stdio MCP server exposing Pulse's introspection tools (`pulse.inspect_app`, `pulse.inspect_reactive_graph`, `pulse.list_routes`, `pulse.list_actions`, `pulse.explain_output`) against a running Pulse app.
+
+```bash
+pulse mcp [--url http://localhost:8080]
+```
+
 ## `pulse version`
 
-Prints the installed Pulse CLI version (`pulse v0.1.0`).
+Prints the installed Pulse CLI version (`pulse v0.2.0`).

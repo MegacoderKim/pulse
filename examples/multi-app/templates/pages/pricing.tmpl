@@ -1,0 +1,33 @@
+{{define "content"}}
+<h1 class="title is-4 mb-4">{{.AppName}}</h1>
+<div class="columns">
+  <div class="column is-5">
+    <div class="pulse-card">
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Team Seats</label>
+        <input class="input is-small mt-1" type="number" name="seats" min="1" max="500" value="{{.Inputs.seats}}"
+          hx-post="{{.BasePath}}/_pulse/input/seats" hx-trigger="input changed delay:150ms" hx-swap="none">
+        <div id="error-seats"></div>
+      </div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Plan Tier</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="tier" hx-post="{{.BasePath}}/_pulse/input/tier" hx-trigger="change" hx-swap="none">
+            <option value="starter" {{if eq .Inputs.tier "starter"}}selected{{end}}>Starter ($15/seat)</option>
+            <option value="pro" {{if eq .Inputs.tier "pro"}}selected{{end}}>Pro ($29/seat)</option>
+            <option value="enterprise" {{if eq .Inputs.tier "enterprise"}}selected{{end}}>Enterprise ($79/seat)</option>
+          </select>
+        </div>
+      </div>
+      <label class="checkbox is-size-7">
+        <input type="checkbox" name="annual" value="true" {{if .Inputs.annual}}checked{{end}}
+          hx-post="{{.BasePath}}/_pulse/input/annual" hx-trigger="change" hx-swap="none">
+        Annual billing (20% discount)
+      </label>
+    </div>
+  </div>
+  <div class="column is-7">
+    <div id="pricing_summary">{{template "pricing_summary" .Outputs.pricing_summary}}</div>
+  </div>
+</div>
+{{end}}

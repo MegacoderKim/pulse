@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"runtime/debug"
 	"time"
+
+	"github.com/harrisonkimani/pulse/telemetry"
 )
 
 type ctxKey string
@@ -55,7 +57,7 @@ func (sr *statusRecorder) Flush() {
 	}
 }
 
-func withOperationalMiddleware(logger *slog.Logger, devMode bool, next http.Handler) http.Handler {
+func withOperationalMiddleware(logger *slog.Logger, obs telemetry.Observer, auth Authenticator, devMode bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		reqID := r.Header.Get("X-Request-ID")
@@ -67,6 +69,16 @@ func withOperationalMiddleware(logger *slog.Logger, devMode bool, next http.Hand
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 
 		ctx := context.WithValue(r.Context(), requestIDKey, reqID)
+		if auth != nil {
+			p, err := auth(r)
+			if err != nil {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			if p != nil {
+				ctx = WithPrincipal(ctx, p)
+			}
+		}
 		r = r.WithContext(ctx)
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
@@ -90,13 +102,18 @@ func withOperationalMiddleware(logger *slog.Logger, devMode bool, next http.Hand
 
 		next.ServeHTTP(rec, r)
 
+		dur := time.Since(start)
+		if obs != nil {
+			obs.RecordHTTPRequest(r.Method, r.URL.Path, rec.status, dur)
+		}
+
 		logger.Info("http request",
 			"request_id", reqID,
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rec.status,
 			"bytes", rec.bytes,
-			"duration_ms", float64(time.Since(start).Microseconds())/1000.0,
+			"duration_ms", float64(dur.Microseconds())/1000.0,
 		)
 	})
 }

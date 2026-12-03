@@ -1,0 +1,67 @@
+{{define "content"}}
+<div class="columns is-variable is-5">
+  <div class="column is-4">
+    <div class="pulse-card">
+      <div class="pulse-card-header"><span class="pulse-card-title">Simulation Parameters</span></div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Trials</label>
+          <span id="val_trials" class="pulse-control-value">{{template "val_badge" .Outputs.val_trials}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="trials" min="500" max="50000" step="500" value="{{.Inputs.trials}}"
+          hx-post="/_pulse/input/trials" hx-trigger="input changed delay:100ms" hx-swap="none">
+        <div id="error-trials"></div>
+      </div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Volatility (%)</label>
+          <span id="val_volatility" class="pulse-control-value">{{template "val_badge" .Outputs.val_volatility}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="volatility" min="2" max="60" step="1" value="{{.Inputs.volatility}}"
+          hx-post="/_pulse/input/volatility" hx-trigger="input changed delay:100ms" hx-swap="none">
+        <div id="error-volatility"></div>
+      </div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Expected Return (%)</label>
+          <span id="val_drift" class="pulse-control-value">{{template "val_badge" .Outputs.val_drift}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="drift" min="-10" max="25" step="0.5" value="{{.Inputs.drift}}"
+          hx-post="/_pulse/input/drift" hx-trigger="input changed delay:100ms" hx-swap="none">
+        <div id="error-drift"></div>
+      </div>
+
+      <div class="buttons mt-4">
+        <button class="button is-primary is-small" hx-post="/_pulse/action/start_simulation" hx-swap="none">
+          Run Background Simulation
+        </button>
+        <button class="button is-light is-small" hx-post="/_pulse/action/cancel_simulation" hx-swap="none">
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="column is-8">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Live SSE Progress Stream</span>
+        <div id="task_panel">{{template "task_panel" .Outputs.task_panel}}</div>
+      </div>
+      <div id="sse-progress">
+        <p class="is-size-7 has-text-grey">Click <strong>Run Background Simulation</strong> to stream progress frames over Server-Sent Events without blocking reactive inputs.</p>
+      </div>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header"><span class="pulse-card-title">Outcome Distribution (Server SVG)</span></div>
+      <div id="sse-result">
+        <p class="is-size-7 has-text-grey">Results and histogram appear here as soon as the background Task finishes.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}

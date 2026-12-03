@@ -1,0 +1,54 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.AppName}}</title>
+  <link rel="stylesheet" href="/_pulse/assets/bulma.min.css">
+  <link rel="stylesheet" href="/_pulse/assets/pulse.css">
+  <script src="/_pulse/assets/htmx.min.js" defer></script>
+</head>
+<body>
+  <nav class="navbar pulse-navbar">
+    <div class="container is-max-widescreen">
+      <div class="navbar-brand">
+        <a class="navbar-item" href="/">
+          <span class="pulse-brand-badge"><span class="pulse-brand-dot"></span><span>{{.AppName}}</span></span>
+        </a>
+      </div>
+      <div class="navbar-menu is-active">
+        <div class="navbar-end">
+          <div class="navbar-item">
+            <form method="post" action="/demo-role" class="is-flex is-align-items-center" style="gap:0.4rem;">
+              <span class="is-size-7 has-text-grey">Demo Role:</span>
+              <div class="select is-small">
+                <select name="role" onchange="this.form.submit()">
+                  <option value="viewer" {{if and .Principal (eq (index .Principal.Roles 0) "viewer")}}selected{{end}}>viewer (read-only)</option>
+                  <option value="operator" {{if and .Principal (eq (index .Principal.Roles 0) "operator")}}selected{{end}}>operator (can ack)</option>
+                  <option value="admin" {{if and .Principal (eq (index .Principal.Roles 0) "admin")}}selected{{end}}>admin (can resolve)</option>
+                </select>
+              </div>
+            </form>
+          </div>
+          <div class="navbar-item"><a class="button is-small is-light" href="/metrics" target="_blank">/metrics</a></div>
+          <div class="navbar-item"><a class="button is-small is-light" href="/_pulse/manifest" target="_blank">Manifest</a></div>
+        </div>
+      </div>
+    </div>
+  </nav>
+  <main class="section py-5">
+    <div class="container is-max-widescreen">
+      <div id="pulse-toast"></div>
+      {{template "content" .}}
+    </div>
+  </main>
+  <script>
+    document.addEventListener("htmx:beforeSwap", function(e) {
+      if (e.detail.xhr.status === 401 || e.detail.xhr.status === 403 || e.detail.xhr.status === 422) {
+        e.detail.shouldSwap = true;
+        e.detail.isError = false;
+      }
+    });
+  </script>
+</body>
+</html>{{end}}

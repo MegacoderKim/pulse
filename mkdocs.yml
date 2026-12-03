@@ -59,13 +59,18 @@ nav:
   - Getting Started:
       - Quick Start: getting-started/quickstart.md
       - Pulse vs. Shiny: getting-started/pulse-vs-shiny.md
+      - Pulse & Anvil: getting-started/pulse-vs-anvil.md
   - Core Concepts:
       - Architecture & ADR-001: architecture/overview.md
       - Reactive Kernel: guide/reactive-kernel.md
       - Sessions & Scaling: guide/sessions.md
       - HTMX & Templates: guide/htmx-templates.md
+      - Actions, Events, SSE & Auth: guide/actions-events-auth.md
       - Manifest & AI Introspection: guide/manifest-introspection.md
-  - Guides & Reference:
+      - Agent Plane & MCP: guide/agent-plane-mcp.md
+  - Examples & Ops:
+      - Examples Gallery: examples/gallery.md
+      - Population Projection: examples/population.md
       - Browserless Testing: guide/testing.md
-      - Population Projection Example: examples/population.md
+      - Docker & Deployment: guide/docker-deployment.md
       - CLI Reference: reference/cli.md

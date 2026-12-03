@@ -14,9 +14,11 @@ type AppManifest struct {
 	Name        string                 `json:"name"`
 	Version     string                 `json:"version"`
 	Description string                 `json:"description,omitempty"`
+	BasePath    string                 `json:"base_path,omitempty"`
 	Modules     []string               `json:"modules"`
 	Inputs      []InputManifest        `json:"inputs"`
 	Outputs     []OutputManifest       `json:"outputs"`
+	Actions     []ActionManifest       `json:"actions,omitempty"`
 	Routes      []RouteManifest        `json:"routes"`
 	Graph       reactive.GraphSnapshot `json:"graph"`
 	Mermaid     string                 `json:"mermaid"`
@@ -90,20 +92,39 @@ func (a *App) Manifest(ctx context.Context) AppManifest {
 	}
 
 	routes := []RouteManifest{
-		{Method: "GET", Pattern: "/", Description: "Render main application page"},
-		{Method: "POST", Pattern: "/_pulse/input/{name}", Description: "Update one typed input and return invalidated HTMX OOB output fragments"},
-		{Method: "POST", Pattern: "/_pulse/inputs", Description: "Batch-update multiple inputs and return invalidated HTMX OOB output fragments"},
-		{Method: "POST", Pattern: "/_pulse/reset", Description: "Reset session inputs to defaults"},
-		{Method: "GET", Pattern: "/healthz", Description: "Health check and operational metrics"},
+		{Method: "GET", Pattern: a.pathFor("/"), Description: "Render main application page"},
+		{Method: "POST", Pattern: a.pathFor("/_pulse/input/{name}"), Description: "Update one typed input and return invalidated HTMX OOB output fragments"},
+		{Method: "POST", Pattern: a.pathFor("/_pulse/inputs"), Description: "Batch-update multiple inputs and return invalidated HTMX OOB output fragments"},
+		{Method: "POST", Pattern: a.pathFor("/_pulse/action/{name}"), Description: "Invoke a named server action and refresh affected outputs"},
+		{Method: "POST", Pattern: a.pathFor("/_pulse/reset"), Description: "Reset session inputs to defaults"},
+		{Method: "GET", Pattern: a.pathFor("/healthz"), Description: "Health check and operational metrics"},
 	}
 	if a.cfg.EnableManifest {
 		routes = append(routes, RouteManifest{
 			Method:      "GET",
-			Pattern:     "/_pulse/manifest",
+			Pattern:     a.pathFor("/_pulse/manifest"),
 			Description: "Machine-readable AppManifest and reactive dependency graph",
 		})
 	}
+	if a.cfg.Telemetry != nil {
+		routes = append(routes, RouteManifest{
+			Method:      "GET",
+			Pattern:     a.pathFor("/metrics"),
+			Description: "Prometheus exposition metrics for HTTP, reactive flushes, and actions",
+		})
+	}
 	routes = append(routes, a.extraRoutes...)
+
+	actions := make([]ActionManifest, 0, len(a.actionOrder))
+	for _, name := range a.actionOrder {
+		def := a.actions[name]
+		actions = append(actions, ActionManifest{
+			Name:         def.Name,
+			Description:  def.Description,
+			RequiredRole: def.RequiredRole,
+			Endpoint:     a.pathFor("/_pulse/action/" + def.Name),
+		})
+	}
 
 	mods := append([]string(nil), a.moduleNames...)
 	sort.Strings(mods)
@@ -112,9 +133,11 @@ func (a *App) Manifest(ctx context.Context) AppManifest {
 		Name:        a.cfg.Name,
 		Version:     a.cfg.Version,
 		Description: a.cfg.Description,
+		BasePath:    a.cfg.BasePath,
 		Modules:     mods,
 		Inputs:      inputs,
 		Outputs:     outputs,
+		Actions:     actions,
 		Routes:      routes,
 		Graph:       graphSnap,
 		Mermaid:     rt.Graph.Mermaid(),

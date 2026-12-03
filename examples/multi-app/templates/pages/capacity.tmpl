@@ -1,0 +1,24 @@
+{{define "content"}}
+<h1 class="title is-4 mb-4">{{.AppName}}</h1>
+<div class="columns">
+  <div class="column is-5">
+    <div class="pulse-card">
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Peak Requests / sec</label>
+        <input class="input is-small mt-1" type="number" name="rps" min="100" max="50000" value="{{.Inputs.rps}}"
+          hx-post="{{.BasePath}}/_pulse/input/rps" hx-trigger="input changed delay:150ms" hx-swap="none">
+        <div id="error-rps"></div>
+      </div>
+      <div class="pulse-control-group mb-0">
+        <label class="pulse-control-label">Safety Headroom (%)</label>
+        <input class="pulse-range mt-1" type="range" name="headroom" min="10" max="100" step="5" value="{{.Inputs.headroom}}"
+          hx-post="{{.BasePath}}/_pulse/input/headroom" hx-trigger="input changed delay:120ms" hx-swap="none">
+        <div id="error-headroom"></div>
+      </div>
+    </div>
+  </div>
+  <div class="column is-7">
+    <div id="capacity_summary">{{template "capacity_summary" .Outputs.capacity_summary}}</div>
+  </div>
+</div>
+{{end}}

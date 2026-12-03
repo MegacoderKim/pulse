@@ -171,6 +171,23 @@ func (g *Graph) Epoch() uint64 {
 	return g.epoch
 }
 
+// InvalidateAll marks every Computed and Effect node in the graph dirty and
+// increments the epoch. Use when an external data source (file upload, DB
+// write) changed outside a Signal.
+func (g *Graph) InvalidateAll() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.epoch++
+	for _, n := range g.nodes {
+		if n.kind != KindSignal {
+			n.dirty = true
+			if n.markDirty != nil {
+				n.markDirty()
+			}
+		}
+	}
+}
+
 func (g *Graph) registerNodeLocked(id string, kind NodeKind) *node {
 	if id == "" {
 		panic("reactive: node id must not be empty")

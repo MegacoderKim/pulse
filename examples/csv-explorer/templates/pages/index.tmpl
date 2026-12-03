@@ -1,0 +1,66 @@
+{{define "content"}}
+<div class="columns is-variable is-5">
+  <div class="column is-4">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header"><span class="pulse-card-title">Upload CSV Dataset</span></div>
+      <form hx-post="/_pulse/action/upload_csv" hx-encoding="multipart/form-data" hx-swap="none">
+        <div class="field">
+          <input class="input is-small" type="file" name="csv_file" accept=".csv,text/csv">
+          <p class="help">Columns: <code>date,region,category,product,amount,units</code></p>
+        </div>
+        <button class="button is-primary is-small is-fullwidth" type="submit">Upload &amp; Analyze</button>
+      </form>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header"><span class="pulse-card-title">Reactive Filters</span></div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Search</label>
+        <input class="input is-small mt-1" type="search" name="search" placeholder="Region, product, date..." value="{{.Inputs.search}}"
+          hx-post="/_pulse/input/search" hx-trigger="input changed delay:150ms" hx-swap="none">
+        <div id="error-search"></div>
+      </div>
+
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Category</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="category" hx-post="/_pulse/input/category" hx-trigger="change" hx-swap="none">
+            <option value="all" {{if eq .Inputs.category "all"}}selected{{end}}>All Categories</option>
+            <option value="Cloud" {{if eq .Inputs.category "Cloud"}}selected{{end}}>Cloud</option>
+            <option value="Analytics" {{if eq .Inputs.category "Analytics"}}selected{{end}}>Analytics</option>
+            <option value="Security" {{if eq .Inputs.category "Security"}}selected{{end}}>Security</option>
+            <option value="Support" {{if eq .Inputs.category "Support"}}selected{{end}}>Support</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Min Deal Size</label>
+          <span id="val_min_amount" class="pulse-control-value">{{template "val_badge" .Outputs.val_min_amount}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="min_amount" min="0" max="35000" step="1000" value="{{.Inputs.min_amount}}"
+          hx-post="/_pulse/input/min_amount" hx-trigger="input changed delay:120ms" hx-swap="none">
+        <div id="error-min_amount"></div>
+      </div>
+
+      <div class="pulse-control-group mb-0">
+        <label class="pulse-control-label">Sort Order</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="sort_by" hx-post="/_pulse/input/sort_by" hx-trigger="change" hx-swap="none">
+            <option value="amount_desc" {{if eq .Inputs.sort_by "amount_desc"}}selected{{end}}>Highest Amount</option>
+            <option value="amount_asc" {{if eq .Inputs.sort_by "amount_asc"}}selected{{end}}>Lowest Amount</option>
+            <option value="date_desc" {{if eq .Inputs.sort_by "date_desc"}}selected{{end}}>Newest Date</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="column is-8">
+    <div id="csv_kpis" class="mb-4">{{template "csv_kpis" .Outputs.csv_kpis}}</div>
+    <div id="csv_bars" class="pulse-card mb-4">{{template "csv_bars" .Outputs.csv_bars}}</div>
+    <div id="csv_table" class="pulse-card">{{template "csv_table" .Outputs.csv_table}}</div>
+  </div>
+</div>
+{{end}}

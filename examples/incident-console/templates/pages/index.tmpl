@@ -1,0 +1,44 @@
+{{define "content"}}
+<div class="columns is-variable is-5">
+  <div class="column is-8">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Active Incidents (Role-Guarded Actions)</span>
+        <div class="select is-small">
+          <select name="severity" hx-post="/_pulse/input/severity" hx-trigger="change" hx-swap="none">
+            <option value="all" {{if eq .Inputs.severity "all"}}selected{{end}}>All Severities</option>
+            <option value="SEV-1" {{if eq .Inputs.severity "SEV-1"}}selected{{end}}>SEV-1</option>
+            <option value="SEV-2" {{if eq .Inputs.severity "SEV-2"}}selected{{end}}>SEV-2</option>
+            <option value="SEV-3" {{if eq .Inputs.severity "SEV-3"}}selected{{end}}>SEV-3</option>
+          </select>
+        </div>
+      </div>
+      <div id="incident_table">{{template "incident_table" .Outputs.incident_table}}</div>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header"><span class="pulse-card-title">Live EventBus Audit Feed</span></div>
+      <div id="audit_feed">{{template "audit_feed" .Outputs.audit_feed}}</div>
+    </div>
+  </div>
+
+  <div class="column is-4">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header"><span class="pulse-card-title">Namespaced SLA Modules</span></div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">US-East Target (%)</label>
+        <input class="pulse-range mt-1" type="range" name="us_east__target" min="95" max="99.99" step="0.05" value="{{.Inputs.us_east__target}}"
+          hx-post="/_pulse/input/us_east__target" hx-trigger="input changed delay:100ms" hx-swap="none">
+      </div>
+      <div id="us_east__budget" class="mb-4">{{template "sla_card" .Outputs.us_east__budget}}</div>
+
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">EU-West Target (%)</label>
+        <input class="pulse-range mt-1" type="range" name="eu_west__target" min="95" max="99.99" step="0.05" value="{{.Inputs.eu_west__target}}"
+          hx-post="/_pulse/input/eu_west__target" hx-trigger="input changed delay:100ms" hx-swap="none">
+      </div>
+      <div id="eu_west__budget">{{template "sla_card" .Outputs.eu_west__budget}}</div>
+    </div>
+  </div>
+</div>
+{{end}}

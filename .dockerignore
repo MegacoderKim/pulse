@@ -1,0 +1,9 @@
+.git
+.gitignore
+.DS_Store
+site/
+docs/
+mkdocs.yml
+*.out
+*.prof
+coverage.txt

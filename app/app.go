@@ -9,6 +9,7 @@ import (
 	"html"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"sort"
@@ -18,10 +19,12 @@ import (
 	"time"
 
 	"github.com/harrisonkimani/pulse/assets"
+	"github.com/harrisonkimani/pulse/events"
 	"github.com/harrisonkimani/pulse/htmx"
 	"github.com/harrisonkimani/pulse/reactive"
 	"github.com/harrisonkimani/pulse/render"
 	"github.com/harrisonkimani/pulse/session"
+	"github.com/harrisonkimani/pulse/telemetry"
 )
 
 // Config controls application-level behavior and infrastructure adapters.
@@ -29,13 +32,18 @@ type Config struct {
 	Name            string
 	Version         string
 	Description     string
+	BasePath        string
 	IndexPage       string
 	Renderer        render.Renderer
 	SessionStore    session.Store
 	CookieCodec     *session.CookieCodec
+	EventBus        events.Bus
+	Telemetry       telemetry.Observer
+	Authenticator   Authenticator
 	Logger          *slog.Logger
 	DevMode         bool
 	EnableManifest  bool
+	BookmarkURL     bool
 	ShutdownTimeout time.Duration
 	RequestTimeout  time.Duration
 }
@@ -45,9 +53,11 @@ type PageData struct {
 	AppName     string
 	Version     string
 	Description string
+	BasePath    string
 	DevMode     bool
 	SessionID   string
 	RequestID   string
+	Principal   *Principal
 	Inputs      map[string]any
 	Outputs     map[string]any
 	Graph       reactive.GraphSnapshot
@@ -70,6 +80,8 @@ type App struct {
 	startedAt     time.Time
 	inputs        map[string]InputSpec
 	inputOrder    []string
+	actions       map[string]ActionDef
+	actionOrder   []string
 	sessionWiring []func(rt *Runtime)
 	moduleNames   []string
 	extraRoutes   []RouteManifest
@@ -87,6 +99,12 @@ func New(cfg Config) *App {
 	if cfg.Version == "" {
 		cfg.Version = "0.1.0"
 	}
+	if cfg.BasePath != "" {
+		cfg.BasePath = "/" + strings.Trim(cfg.BasePath, "/")
+		if cfg.BasePath == "/" {
+			cfg.BasePath = ""
+		}
+	}
 	if cfg.IndexPage == "" {
 		cfg.IndexPage = "index"
 	}
@@ -95,6 +113,9 @@ func New(cfg Config) *App {
 	}
 	if cfg.CookieCodec == nil {
 		cfg.CookieCodec = session.NewCookieCodec(nil)
+	}
+	if cfg.EventBus == nil {
+		cfg.EventBus = events.NewMemoryBus(100)
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -113,9 +134,26 @@ func New(cfg Config) *App {
 		cfg:       cfg,
 		startedAt: time.Now(),
 		inputs:    make(map[string]InputSpec),
+		actions:   make(map[string]ActionDef),
 		customMux: http.NewServeMux(),
 		runtimes:  make(map[string]*Runtime),
 	}
+}
+
+// Bus returns the application's configured EventBus.
+func (a *App) Bus() events.Bus { return a.cfg.EventBus }
+
+// Telemetry returns the application's optional telemetry Observer.
+func (a *App) Telemetry() telemetry.Observer { return a.cfg.Telemetry }
+
+func (a *App) pathFor(rel string) string {
+	if a.cfg.BasePath == "" {
+		return rel
+	}
+	if rel == "/" {
+		return a.cfg.BasePath + "/"
+	}
+	return a.cfg.BasePath + rel
 }
 
 // Mount attaches a Module to the application.
@@ -265,6 +303,11 @@ func (a *App) Handler() http.Handler {
 	// Operational health endpoint.
 	mux.HandleFunc("GET /healthz", a.handleHealth)
 
+	// Optional Prometheus metrics endpoint.
+	if a.cfg.Telemetry != nil {
+		mux.Handle("GET /metrics", a.cfg.Telemetry.MetricsHandler())
+	}
+
 	// Optional machine-readable AppManifest endpoint for developers & AI agents.
 	if a.cfg.EnableManifest {
 		mux.HandleFunc("GET /_pulse/manifest", a.handleManifest)
@@ -275,9 +318,10 @@ func (a *App) Handler() http.Handler {
 		mux.HandleFunc("GET /_pulse/dev/reload", a.handleDevReload)
 	}
 
-	// Reactive HTMX input endpoints.
+	// Reactive HTMX input & action endpoints.
 	mux.HandleFunc("POST /_pulse/input/{name}", a.handleSingleInput)
 	mux.HandleFunc("POST /_pulse/inputs", a.handleBatchInputs)
+	mux.HandleFunc("POST /_pulse/action/{name}", a.handleAction)
 	mux.HandleFunc("POST /_pulse/reset", a.handleReset)
 
 	// Main application page + fallback to custom routes.
@@ -288,7 +332,7 @@ func (a *App) Handler() http.Handler {
 	csrf := http.NewCrossOriginProtection()
 	protected := csrf.Handler(mux)
 
-	return withOperationalMiddleware(a.cfg.Logger, a.cfg.DevMode, protected)
+	return withOperationalMiddleware(a.cfg.Logger, a.cfg.Telemetry, a.cfg.Authenticator, a.cfg.DevMode, protected)
 }
 
 func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -306,6 +350,22 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rt.mu.Lock()
+	// Optional URL query-string bookmarking hydration (GET /?rate=3.5&horizon=40).
+	if a.cfg.BookmarkURL && len(r.URL.Query()) > 0 {
+		q := r.URL.Query()
+		_, _ = rt.Graph.Batch(ctx, func() error {
+			for name, spec := range a.inputs {
+				if q.Has(name) {
+					if parsed, err := spec.Parse(q.Get(name)); err == nil {
+						if setter, ok := rt.setters[name]; ok {
+							_, _ = setter.setAny(ctx, parsed)
+						}
+					}
+				}
+			}
+			return nil
+		})
+	}
 	outputs, evalErr := rt.EvalOutputs(ctx)
 	inputs := rt.Values()
 	graphSnap := rt.Graph.Inspect()
@@ -321,9 +381,11 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		AppName:     a.cfg.Name,
 		Version:     a.cfg.Version,
 		Description: a.cfg.Description,
+		BasePath:    a.cfg.BasePath,
 		DevMode:     a.cfg.DevMode,
 		SessionID:   rt.SessionID,
 		RequestID:   RequestIDFromContext(ctx),
+		Principal:   PrincipalFromContext(ctx),
 		Inputs:      inputs,
 		Outputs:     outputs,
 		Graph:       graphSnap,
@@ -468,9 +530,24 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 		a.cfg.Logger.Warn("pulse: failed saving session snapshot", "session_id", rt.SessionID, "err", err)
 	}
 
+	dur := time.Since(start)
+	if a.cfg.Telemetry != nil {
+		a.cfg.Telemetry.RecordReactiveFlush(len(cs.ChangedSignals), len(invalidatedOutputs), dur, nil)
+	}
+
 	if !htmx.IsHTMX(r) {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, a.pathFor("/"), http.StatusSeeOther)
 		return
+	}
+
+	if a.cfg.BookmarkURL {
+		q := url.Values{}
+		for _, name := range a.inputOrder {
+			if v, ok := snap.Values[name]; ok {
+				q.Set(name, fmt.Sprint(v))
+			}
+		}
+		htmx.ReplaceURL(w, a.pathFor("/")+"?"+q.Encode())
 	}
 
 	trace := UpdateTrace{
@@ -478,7 +555,7 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 		ChangedSignals:     cs.ChangedSignals,
 		InvalidatedOutputs: invalidatedOutputs,
 		SkippedOutputs:     skippedOutputs,
-		DurationMicros:     time.Since(start).Microseconds(),
+		DurationMicros:     dur.Microseconds(),
 	}
 	_ = htmx.TriggerJSON(w, map[string]any{"pulse:updated": trace})
 	htmx.WriteHTML(w, http.StatusOK, oobBuf.Bytes())
@@ -493,7 +570,7 @@ func (a *App) handleReset(w http.ResponseWriter, r *http.Request) {
 		a.rtMu.Unlock()
 	}
 	a.cfg.CookieCodec.Clear(w)
-	htmx.Redirect(w, r, "/", http.StatusSeeOther)
+	htmx.Redirect(w, r, a.pathFor("/"), http.StatusSeeOther)
 }
 
 func (a *App) handleHealth(w http.ResponseWriter, r *http.Request) {
