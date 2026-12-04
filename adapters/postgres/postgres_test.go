@@ -17,8 +17,10 @@ import (
 	"time"
 
 	"github.com/MegacoderKim/pulse/adapters/postgres"
+	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/examples/incident-console/console"
 	"github.com/MegacoderKim/pulse/examples/incident-console/store"
+	"github.com/MegacoderKim/pulse/session"
 )
 
 func requireTestDSN(t *testing.T) string {
@@ -234,24 +236,75 @@ func runIsolatedPostgresCycle(t *testing.T, ctx context.Context, dsn string, adm
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 
-	// 3. Full HTTP Incident Console Ack + Two-Session Reload + App Restart Survival.
-	app1, err := console.BuildApp(console.Config{DevMode: false, AllowDemoAuth: true, Store: s1, PageSize: 5})
+	// 3. Full HTTP Incident Console Ack + Cross-Session Refresh (keeping filter) + App Restart Survival
+	// for two distinct authenticated operators without demo auth.
+	sessDir := t.TempDir()
+	cookieSecret := []byte("0123456789abcdef0123456789abcdef")
+	auth := func(r *http.Request) (*app.Principal, error) {
+		user := strings.TrimSpace(r.Header.Get("X-Test-User"))
+		if user == "" {
+			return nil, nil
+		}
+		role := strings.TrimSpace(r.Header.Get("X-Test-Role"))
+		if role == "" {
+			role = "viewer"
+		}
+		return &app.Principal{ID: user, Name: user, Roles: []string{role}}, nil
+	}
+
+	fs1, err := session.NewFileStore(sessDir)
+	if err != nil {
+		t.Fatalf("NewFileStore #1: %v", err)
+	}
+	app1, err := console.BuildApp(console.Config{
+		DevMode:       false,
+		AllowDemoAuth: false,
+		Store:         s1,
+		PageSize:      5,
+		SessionStore:  fs1,
+		CookieCodec:   session.NewCookieCodec(cookieSecret),
+		Authenticator: auth,
+	})
 	if err != nil {
 		t.Fatalf("BuildApp #1: %v", err)
 	}
+
+	reqA0 := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqA0.Header.Set("X-Test-User", "alice@corp.example")
+	reqA0.Header.Set("X-Test-Role", "operator")
 	initA := httptest.NewRecorder()
-	app1.Handler().ServeHTTP(initA, httptest.NewRequest(http.MethodGet, "/", nil))
+	app1.Handler().ServeHTTP(initA, reqA0)
+	if initA.Code != http.StatusOK {
+		t.Fatalf("Operator A GET /: %d", initA.Code)
+	}
 	cookieA := initA.Result().Cookies()[0]
 
+	reqB0 := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqB0.Header.Set("X-Test-User", "bob@corp.example")
+	reqB0.Header.Set("X-Test-Role", "viewer")
 	initB := httptest.NewRecorder()
-	app1.Handler().ServeHTTP(initB, httptest.NewRequest(http.MethodGet, "/", nil))
+	app1.Handler().ServeHTTP(initB, reqB0)
+	if initB.Code != http.StatusOK {
+		t.Fatalf("Operator B GET /: %d", initB.Code)
+	}
 	cookieB := initB.Result().Cookies()[0]
 
+	// Operator B selects SEV-1 filter BEFORE Operator A acknowledges INC-101.
+	sevReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/severity", strings.NewReader("severity=SEV-1"))
+	sevReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	sevReq.Header.Set("HX-Request", "true")
+	sevReq.Header.Set("X-Test-User", "bob@corp.example")
+	sevReq.Header.Set("X-Test-Role", "viewer")
+	sevReq.AddCookie(cookieB)
+	app1.Handler().ServeHTTP(httptest.NewRecorder(), sevReq)
+
+	// Operator A acknowledges INC-101 -> commits incident + audit entry in PostgreSQL.
 	form := url.Values{"id": {"INC-101"}}
 	ackReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/ack_incident", strings.NewReader(form.Encode()))
 	ackReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	ackReq.Header.Set("HX-Request", "true")
-	ackReq.Header.Set("X-Pulse-Role", "operator")
+	ackReq.Header.Set("X-Test-User", "alice@corp.example")
+	ackReq.Header.Set("X-Test-Role", "operator")
 	ackReq.AddCookie(cookieA)
 	ackRec := httptest.NewRecorder()
 	app1.Handler().ServeHTTP(ackRec, ackReq)
@@ -259,13 +312,21 @@ func runIsolatedPostgresCycle(t *testing.T, ctx context.Context, dsn string, adm
 		t.Fatalf("ack failed: %d %s", ackRec.Code, ackRec.Body.String())
 	}
 
-	// Operator B reloads GET / and immediately sees committed incident + audit entry!
-	reloadB := httptest.NewRequest(http.MethodGet, "/", nil)
-	reloadB.AddCookie(cookieB)
-	recB := httptest.NewRecorder()
-	app1.Handler().ServeHTTP(recB, reloadB)
-	if recB.Code != http.StatusOK || !strings.Contains(recB.Body.String(), "Harrison (operator)") || !strings.Contains(recB.Body.String(), "incident.acked") {
-		t.Fatalf("Operator B reload missed committed PostgreSQL state:\n%s", recB.Body.String())
+	// Operator B clicks Refresh (no full reload, no re-login!) -> sees committed owner, status,
+	// and audit entry from PostgreSQL while preserving SEV-1 filter (INC-102 absent)!
+	refB := httptest.NewRequest(http.MethodPost, "/_pulse/action/refresh_incidents", nil)
+	refB.Header.Set("HX-Request", "true")
+	refB.Header.Set("X-Test-User", "bob@corp.example")
+	refB.Header.Set("X-Test-Role", "viewer")
+	refB.AddCookie(cookieB)
+	recRefB := httptest.NewRecorder()
+	app1.Handler().ServeHTTP(recRefB, refB)
+	if recRefB.Code != http.StatusOK ||
+		!strings.Contains(recRefB.Body.String(), "acked") ||
+		!strings.Contains(recRefB.Body.String(), "alice@corp.example") ||
+		!strings.Contains(recRefB.Body.String(), "incident.acked") ||
+		strings.Contains(recRefB.Body.String(), "INC-102") {
+		t.Fatalf("Operator B Refresh missed committed PostgreSQL state or lost filter:\n%s", recRefB.Body.String())
 	}
 
 	// Simulate complete process restart: close app1 & s1, open fresh s2 & app2 on workSchema.
@@ -290,7 +351,19 @@ func runIsolatedPostgresCycle(t *testing.T, ctx context.Context, dsn string, adm
 		}
 	})
 
-	app2, err := console.BuildApp(console.Config{DevMode: false, AllowDemoAuth: true, Store: s2, PageSize: 5})
+	fs2, err := session.NewFileStore(sessDir)
+	if err != nil {
+		t.Fatalf("NewFileStore #2: %v", err)
+	}
+	app2, err := console.BuildApp(console.Config{
+		DevMode:       false,
+		AllowDemoAuth: false,
+		Store:         s2,
+		PageSize:      5,
+		SessionStore:  fs2,
+		CookieCodec:   session.NewCookieCodec(cookieSecret),
+		Authenticator: auth,
+	})
 	if err != nil {
 		t.Fatalf("BuildApp #2: %v", err)
 	}
@@ -303,14 +376,32 @@ func runIsolatedPostgresCycle(t *testing.T, ctx context.Context, dsn string, adm
 		}
 	})
 
-	afterRestart := httptest.NewRecorder()
-	app2.Handler().ServeHTTP(afterRestart, httptest.NewRequest(http.MethodGet, "/", nil))
-	body := afterRestart.Body.String()
-	if afterRestart.Code != http.StatusOK ||
-		!strings.Contains(body, "acked") ||
-		!strings.Contains(body, "Harrison (operator)") ||
-		!strings.Contains(body, "incident.acked") {
-		t.Fatalf("updated incident and audit history did not survive app restart:\nstatus=%d\nbody=%s", afterRestart.Code, body)
+	// Both Operator A and Operator B still see the committed record after restart!
+	for _, tc := range []struct {
+		user       string
+		role       string
+		cookie     *http.Cookie
+		expectFilt bool
+	}{
+		{"alice@corp.example", "operator", cookieA, false},
+		{"bob@corp.example", "viewer", cookieB, true},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Test-User", tc.user)
+		req.Header.Set("X-Test-Role", tc.role)
+		req.AddCookie(tc.cookie)
+		afterRestart := httptest.NewRecorder()
+		app2.Handler().ServeHTTP(afterRestart, req)
+		body := afterRestart.Body.String()
+		if afterRestart.Code != http.StatusOK ||
+			!strings.Contains(body, "acked") ||
+			!strings.Contains(body, "alice@corp.example") ||
+			!strings.Contains(body, "incident.acked") {
+			t.Fatalf("%s did not see committed state after app restart:\nstatus=%d\nbody=%s", tc.user, afterRestart.Code, body)
+		}
+		if tc.expectFilt && strings.Contains(body, "INC-102") {
+			t.Fatalf("Operator B lost SEV-1 filter after app restart")
+		}
 	}
 
 	// 4. Verify sibling sentinelSchema rows (both custom sentinel and its own INC-101)

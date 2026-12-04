@@ -41,13 +41,15 @@ type Config struct {
 // refreshes keep filter state and surface an inline Retry action.
 type IncidentTableView struct {
 	store.IncidentPage
-	LoadError string
+	RefreshedAt string
+	LoadError   string
 }
 
 // AuditFeedView wraps committed audit records with an optional read error.
 type AuditFeedView struct {
-	Items     []store.AuditRecord
-	LoadError string
+	Items       []store.AuditRecord
+	RefreshedAt string
+	LoadError   string
 }
 
 var (
@@ -123,17 +125,19 @@ func (m *IncidentModule) Mount(a *app.App) error {
 				Page:     page.Get(r),
 				PageSize: m.pageSize,
 			})
+			synced := time.Now().UTC().Format("15:04:05 UTC")
 			if err != nil {
-				return IncidentTableView{LoadError: err.Error()}, nil
+				return IncidentTableView{RefreshedAt: synced, LoadError: err.Error()}, nil
 			}
-			return IncidentTableView{IncidentPage: res}, nil
+			return IncidentTableView{IncidentPage: res, RefreshedAt: synced}, nil
 		}, app.WithInputDeps(InputSeverity, InputPage))
 		rt.Output("audit_feed", "audit_feed", func(r *reactive.ReadCtx) (any, error) {
 			items, err := m.repo.ListAudit(r, store.DefaultAuditLimit)
+			synced := time.Now().UTC().Format("15:04:05 UTC")
 			if err != nil {
-				return AuditFeedView{LoadError: err.Error()}, nil
+				return AuditFeedView{RefreshedAt: synced, LoadError: err.Error()}, nil
 			}
-			return AuditFeedView{Items: items}, nil
+			return AuditFeedView{Items: items, RefreshedAt: synced}, nil
 		})
 	})
 

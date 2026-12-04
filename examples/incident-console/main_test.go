@@ -11,8 +11,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/examples/incident-console/console"
 	"github.com/MegacoderKim/pulse/examples/incident-console/store"
+	"github.com/MegacoderKim/pulse/session"
 )
 
 func TestIncidentConsoleRequiresAuthUnlessDemoOptIn(t *testing.T) {
@@ -316,5 +318,165 @@ func TestTwoSessionsReloadRefreshAndRetry(t *testing.T) {
 	h.ServeHTTP(retryRec, retryRef)
 	if retryRec.Code != http.StatusOK || !strings.Contains(retryRec.Body.String(), "INC-101") || !strings.Contains(retryRec.Body.String(), "incident.resolved") {
 		t.Fatalf("Retry failed to recover: %d %s", retryRec.Code, retryRec.Body.String())
+	}
+}
+
+func TestCrossSessionAuthenticatedRefreshKeepsFilterRetriesAndSurvivesRestart(t *testing.T) {
+	repo := &flakyRepo{Repository: store.NewMemoryStore()}
+	sessDir := t.TempDir()
+	secret := []byte("0123456789abcdef0123456789abcdef")
+
+	auth := func(r *http.Request) (*app.Principal, error) {
+		user := strings.TrimSpace(r.Header.Get("X-Test-User"))
+		if user == "" {
+			return nil, nil
+		}
+		role := strings.TrimSpace(r.Header.Get("X-Test-Role"))
+		if role == "" {
+			role = "viewer"
+		}
+		return &app.Principal{ID: user, Name: user, Roles: []string{role}}, nil
+	}
+
+	build := func() *app.App {
+		t.Helper()
+		fs, err := session.NewFileStore(sessDir)
+		if err != nil {
+			t.Fatalf("NewFileStore: %v", err)
+		}
+		a, err := console.BuildApp(console.Config{
+			AllowDemoAuth: false,
+			Store:         repo,
+			PageSize:      5,
+			SessionStore:  fs,
+			CookieCodec:   session.NewCookieCodec(secret),
+			Authenticator: auth,
+		})
+		if err != nil {
+			t.Fatalf("BuildApp: %v", err)
+		}
+		return a
+	}
+
+	app1 := build()
+	h1 := app1.Handler()
+
+	// Operator A (alice) and Operator B (bob) sign in separately.
+	reqA0 := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqA0.Header.Set("X-Test-User", "alice@corp.example")
+	reqA0.Header.Set("X-Test-Role", "operator")
+	recA0 := httptest.NewRecorder()
+	h1.ServeHTTP(recA0, reqA0)
+	if recA0.Code != http.StatusOK {
+		t.Fatalf("Operator A initial GET /: %d", recA0.Code)
+	}
+	cookieA := recA0.Result().Cookies()[0]
+
+	reqB0 := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqB0.Header.Set("X-Test-User", "bob@corp.example")
+	reqB0.Header.Set("X-Test-Role", "viewer")
+	recB0 := httptest.NewRecorder()
+	h1.ServeHTTP(recB0, reqB0)
+	if recB0.Code != http.StatusOK {
+		t.Fatalf("Operator B initial GET /: %d", recB0.Code)
+	}
+	cookieB := recB0.Result().Cookies()[0]
+
+	// Operator B selects SEV-1 filter.
+	sevReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/severity", strings.NewReader("severity=SEV-1"))
+	sevReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	sevReq.Header.Set("HX-Request", "true")
+	sevReq.Header.Set("X-Test-User", "bob@corp.example")
+	sevReq.Header.Set("X-Test-Role", "viewer")
+	sevReq.AddCookie(cookieB)
+	h1.ServeHTTP(httptest.NewRecorder(), sevReq)
+
+	// Operator A acknowledges INC-101.
+	ackReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/ack_incident", strings.NewReader("id=INC-101"))
+	ackReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ackReq.Header.Set("HX-Request", "true")
+	ackReq.Header.Set("X-Test-User", "alice@corp.example")
+	ackReq.Header.Set("X-Test-Role", "operator")
+	ackReq.AddCookie(cookieA)
+	ackRec := httptest.NewRecorder()
+	h1.ServeHTTP(ackRec, ackReq)
+	if ackRec.Code != http.StatusOK {
+		t.Fatalf("Operator A ack failed: %d %s", ackRec.Code, ackRec.Body.String())
+	}
+
+	// Operator B clicks Refresh without signing in again -> sees alice's owner/status/audit
+	// AND keeps the SEV-1 filter (INC-102 is SEV-2 and must stay filtered out).
+	refReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/refresh_incidents", nil)
+	refReq.Header.Set("HX-Request", "true")
+	refReq.Header.Set("X-Test-User", "bob@corp.example")
+	refReq.Header.Set("X-Test-Role", "viewer")
+	refReq.AddCookie(cookieB)
+	refRec := httptest.NewRecorder()
+	h1.ServeHTTP(refRec, refReq)
+	body := refRec.Body.String()
+	if refRec.Code != http.StatusOK ||
+		!strings.Contains(body, "acked") ||
+		!strings.Contains(body, "alice@corp.example") ||
+		!strings.Contains(body, "incident.acked") ||
+		!strings.Contains(body, "Synced ") ||
+		strings.Contains(body, "INC-102") {
+		t.Fatalf("Operator B Refresh failed:\nstatus=%d\n%s", refRec.Code, body)
+	}
+
+	// Simulated read outage -> Refresh renders Retry button; Retry recovers cleanly with filter intact.
+	repo.failReads.Store(true)
+	failReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/refresh_incidents", nil)
+	failReq.Header.Set("HX-Request", "true")
+	failReq.Header.Set("X-Test-User", "bob@corp.example")
+	failReq.Header.Set("X-Test-Role", "viewer")
+	failReq.AddCookie(cookieB)
+	failRec := httptest.NewRecorder()
+	h1.ServeHTTP(failRec, failReq)
+	if failRec.Code != http.StatusOK || !strings.Contains(failRec.Body.String(), "Retry") {
+		t.Fatalf("expected Retry button on read failure, got %d %s", failRec.Code, failRec.Body.String())
+	}
+
+	repo.failReads.Store(false)
+	retryReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/refresh_incidents", nil)
+	retryReq.Header.Set("HX-Request", "true")
+	retryReq.Header.Set("X-Test-User", "bob@corp.example")
+	retryReq.Header.Set("X-Test-Role", "viewer")
+	retryReq.AddCookie(cookieB)
+	retryRec := httptest.NewRecorder()
+	h1.ServeHTTP(retryRec, retryReq)
+	if retryRec.Code != http.StatusOK || !strings.Contains(retryRec.Body.String(), "alice@corp.example") || strings.Contains(retryRec.Body.String(), "INC-102") {
+		t.Fatalf("Retry failed to recover filtered state: %d %s", retryRec.Code, retryRec.Body.String())
+	}
+
+	// App restart: both Operator A and Operator B still see committed record & Operator B keeps SEV-1 filter!
+	if err := app1.Close(); err != nil {
+		t.Fatalf("Close app1: %v", err)
+	}
+	app2 := build()
+	defer app2.Close()
+	h2 := app2.Handler()
+
+	for _, tc := range []struct {
+		user       string
+		role       string
+		cookie     *http.Cookie
+		expectFilt bool
+	}{
+		{"alice@corp.example", "operator", cookieA, false},
+		{"bob@corp.example", "viewer", cookieB, true},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Test-User", tc.user)
+		req.Header.Set("X-Test-Role", tc.role)
+		req.AddCookie(tc.cookie)
+		rec := httptest.NewRecorder()
+		h2.ServeHTTP(rec, req)
+		b := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(b, "acked") || !strings.Contains(b, "alice@corp.example") || !strings.Contains(b, "incident.acked") {
+			t.Fatalf("user %s missed committed record after restart: status=%d", tc.user, rec.Code)
+		}
+		if tc.expectFilt && strings.Contains(b, "INC-102") {
+			t.Fatalf("Operator B lost SEV-1 filter across app restart")
+		}
 	}
 }
