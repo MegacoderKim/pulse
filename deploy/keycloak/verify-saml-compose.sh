@@ -349,8 +349,8 @@ if "/realms/pulse/" in cur_url:
 # 5. Should now be back on Incident Console / with authenticated operator session!
 assert st == 200 and cur_url.rstrip("/") == APP_BASE, f"expected authenticated landing on {APP_BASE}, got {st} {cur_url}\n{html[:500]}"
 assert "Alice" in html or "alice@corp.example" in html, "authenticated user identity not rendered on /"
-assert "operator" in html, "mapped operator role not rendered on /"
-print("   [OK] Completed SAML->Keycloak->OIDC token exchange (with provisioned secret) and landed authenticated as operator!")
+assert "/demo-role" not in html, "demo role switcher must be disabled when OIDC is enabled"
+print("   [OK] Completed SAML->Keycloak->OIDC token exchange (with provisioned secret) and landed authenticated as Alice!")
 
 # 6. Verify RBAC: operator CAN ack_incident (200) and CANNOT resolve_incident (403).
 ack_req = urllib.request.Request(
