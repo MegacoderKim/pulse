@@ -89,19 +89,39 @@ type cachedRuntime struct {
 	lastUsed time.Time
 }
 
+// OutputDef declares the static structure and upstream dependencies of an
+// output at the App level so App.Manifest and `pulse inspect` can describe the
+// application graph without executing OnSession hooks or connector setup.
+type OutputDef struct {
+	ID       string
+	TargetID string
+	Template string
+	Swap     string
+	Deps     []string
+}
+
+type computedDecl struct {
+	id   string
+	deps []string
+}
+
 // App is the top-level Pulse application combining modules, typed inputs,
 // per-session reactive runtimes, rendering, HTMX OOB updates, and HTTP ops.
 type App struct {
-	cfg           Config
-	startedAt     time.Time
-	inputs        map[string]InputSpec
-	inputOrder    []string
-	actions       map[string]ActionDef
-	actionOrder   []string
-	sessionWiring []func(rt *Runtime)
-	moduleNames   []string
-	extraRoutes   []RouteManifest
-	customMux     *http.ServeMux
+	cfg                 Config
+	startedAt           time.Time
+	inputs              map[string]InputSpec
+	inputOrder          []string
+	declaredOutputs     map[string]OutputDef
+	declaredOutputOrder []string
+	declaredComputeds   []computedDecl
+	actions             map[string]ActionDef
+	actionOrder         []string
+	sessionWiring       []func(rt *Runtime)
+	sessionInit         []func(rt *Runtime)
+	moduleNames         []string
+	extraRoutes         []RouteManifest
+	customMux           *http.ServeMux
 
 	rtMu     sync.RWMutex
 	runtimes map[string]*cachedRuntime
@@ -160,12 +180,13 @@ func New(cfg Config) *App {
 	}
 
 	return &App{
-		cfg:       cfg,
-		startedAt: time.Now(),
-		inputs:    make(map[string]InputSpec),
-		actions:   make(map[string]ActionDef),
-		customMux: http.NewServeMux(),
-		runtimes:  make(map[string]*cachedRuntime),
+		cfg:             cfg,
+		startedAt:       time.Now(),
+		inputs:          make(map[string]InputSpec),
+		declaredOutputs: make(map[string]OutputDef),
+		actions:         make(map[string]ActionDef),
+		customMux:       http.NewServeMux(),
+		runtimes:        make(map[string]*cachedRuntime),
 	}
 }
 
@@ -210,11 +231,58 @@ func (a *App) RegisterInputs(specs ...InputSpec) {
 	}
 }
 
+// RegisterOutputs statically declares output metadata and upstream dependencies
+// on the App so cold App.Manifest and `pulse inspect` calls can describe the
+// graph without executing OnSession hooks or live connector initialization.
+func (a *App) RegisterOutputs(defs ...OutputDef) {
+	for _, def := range defs {
+		if def.ID == "" {
+			continue
+		}
+		if def.TargetID == "" {
+			def.TargetID = def.ID
+		}
+		if def.Template == "" {
+			def.Template = def.ID
+		}
+		if def.Swap == "" {
+			def.Swap = "innerHTML"
+		}
+		if _, exists := a.declaredOutputs[def.ID]; !exists {
+			a.declaredOutputOrder = append(a.declaredOutputOrder, def.ID)
+		}
+		a.declaredOutputs[def.ID] = def
+	}
+}
+
+// RegisterComputed statically declares an intermediate reactive.Computed node
+// and its upstream dependencies for cold manifest inspection without invoking
+// OnSession hooks.
+func (a *App) RegisterComputed(id string, deps ...string) {
+	if id == "" {
+		return
+	}
+	a.declaredComputeds = append(a.declaredComputeds, computedDecl{
+		id:   id,
+		deps: append([]string(nil), deps...),
+	})
+}
+
 // OnSession registers a wiring callback invoked once per user session to build
 // that session's isolated reactive graph and output bindings.
 func (a *App) OnSession(fn func(rt *Runtime)) {
 	if fn != nil {
 		a.sessionWiring = append(a.sessionWiring, fn)
+	}
+}
+
+// OnSessionInit registers a live-session-only initialization hook (such as
+// connector setup, DB client wiring, or background worker registration). Unlike
+// structural wiring, OnSessionInit hooks are NEVER invoked during App.Manifest
+// or `pulse inspect`.
+func (a *App) OnSessionInit(fn func(rt *Runtime)) {
+	if fn != nil {
+		a.sessionInit = append(a.sessionInit, fn)
 	}
 }
 
@@ -262,6 +330,25 @@ func (a *App) newRuntime(snap *session.Snapshot) *Runtime {
 	}
 
 	// Wire module reactive graphs & outputs.
+	for _, wire := range a.sessionWiring {
+		wire(rt)
+	}
+	// Run live-session-only initialization hooks (skipped during inspection).
+	for _, initFn := range a.sessionInit {
+		initFn(rt)
+	}
+	return rt
+}
+
+// newManifestRuntime builds a structural inspection Runtime (with
+// rt.Inspecting() == true) and skips all OnSessionInit hooks.
+func (a *App) newManifestRuntime() *Runtime {
+	rt := newRuntimeInstance("")
+	rt.inspecting = true
+	for _, name := range a.inputOrder {
+		spec := a.inputs[name]
+		spec.bindSignal(rt, nil)
+	}
 	for _, wire := range a.sessionWiring {
 		wire(rt)
 	}

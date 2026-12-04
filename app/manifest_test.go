@@ -188,3 +188,124 @@ func TestManifestIsInspectingGuardWhenPureEvalOptedIn(t *testing.T) {
 		t.Fatalf("expected dynamic dep filter discovered via IsInspecting dry-run, got %+v", m.Outputs)
 	}
 }
+
+func TestColdManifestSkipsSessionHooksAndConnectorInit(t *testing.T) {
+	var onSessionHookRuns atomic.Int64
+	var onSessionInitRuns atomic.Int64
+
+	fsys := fstest.MapFS{
+		"base.tmpl":         &fstest.MapFile{Data: []byte(`{{define "base"}}{{template "content" .}}{{end}}`)},
+		"partials/out.tmpl": &fstest.MapFile{Data: []byte(`{{define "tbl"}}{{.}}{{end}}`)},
+		"pages/index.tmpl":  &fstest.MapFile{Data: []byte(`{{define "content"}}<div id="incidents">{{template "tbl" .Outputs.incidents}}</div>{{end}}`)},
+	}
+	renderer, err := render.NewTemplateRenderer(render.Config{FS: fsys})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inSev := app.SelectInput("severity", "Severity", "all", []string{"all", "SEV-1"})
+	a := app.New(app.Config{
+		Name:           "ColdStructuralApp",
+		Renderer:       renderer,
+		EnableManifest: true,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	defer a.Close()
+
+	// Structural registration separated cleanly from live session hooks.
+	a.RegisterInputs(inSev)
+	a.RegisterComputed("filtered_rows", "severity")
+	a.RegisterOutputs(app.OutputDef{
+		ID:       "incidents",
+		Template: "tbl",
+		Deps:     []string{"filtered_rows"},
+	})
+
+	a.OnSession(func(rt *app.Runtime) {
+		onSessionHookRuns.Add(1)
+		sev := app.Bind(rt, inSev)
+		rt.Output("incidents", "tbl", func(r *reactive.ReadCtx) (any, error) {
+			return sev.Get(r), nil
+		})
+	})
+	a.OnSessionInit(func(rt *app.Runtime) {
+		onSessionInitRuns.Add(1)
+	})
+
+	// Cold manifest via App.Manifest and HTTP GET /_pulse/manifest must NOT invoke either hook!
+	m := a.Manifest(context.Background())
+	if onSessionHookRuns.Load() != 0 {
+		t.Fatalf("cold App.Manifest invoked OnSession %d times, want 0", onSessionHookRuns.Load())
+	}
+	if onSessionInitRuns.Load() != 0 {
+		t.Fatalf("cold App.Manifest invoked OnSessionInit %d times, want 0", onSessionInitRuns.Load())
+	}
+	if len(m.Outputs) != 1 || !slices.Contains(m.Outputs[0].Deps, "filtered_rows") {
+		t.Fatalf("expected structural output deps [filtered_rows], got %+v", m.Outputs)
+	}
+	if !strings.Contains(m.Mermaid, "n_severity --> n_filtered_rows") || !strings.Contains(m.Mermaid, "n_filtered_rows --> n_out_incidents") {
+		t.Fatalf("expected complete cold mermaid lineage:\n%s", m.Mermaid)
+	}
+
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_pulse/manifest", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /_pulse/manifest = %d", rec.Code)
+	}
+	if onSessionHookRuns.Load() != 0 || onSessionInitRuns.Load() != 0 {
+		t.Fatalf("HTTP /_pulse/manifest invoked hooks: OnSession=%d OnSessionInit=%d", onSessionHookRuns.Load(), onSessionInitRuns.Load())
+	}
+
+	// Real user session GET / runs both OnSession and OnSessionInit once.
+	liveRec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(liveRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if liveRec.Code != http.StatusOK {
+		t.Fatalf("GET / = %d", liveRec.Code)
+	}
+	if onSessionHookRuns.Load() != 1 || onSessionInitRuns.Load() != 1 {
+		t.Fatalf("live GET / expected OnSession=1 OnSessionInit=1, got %d/%d", onSessionHookRuns.Load(), onSessionInitRuns.Load())
+	}
+}
+
+func TestManifestResolvesForwardReferencedDeps(t *testing.T) {
+	inRate := app.FloatInput("rate", "Rate", 2.0)
+	a := app.New(app.Config{
+		Name:           "ForwardRefApp",
+		EnableManifest: true,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	defer a.Close()
+
+	var onSessionInitRuns atomic.Int64
+	a.RegisterInputs(inRate)
+	a.OnSessionInit(func(rt *app.Runtime) {
+		onSessionInitRuns.Add(1)
+	})
+	a.OnSession(func(rt *app.Runtime) {
+		rate := app.Bind(rt, inRate)
+		var lateModel *reactive.Computed[float64]
+
+		// Register output referencing "late_model" BEFORE "late_model" exists in the graph!
+		rt.Output("summary", "summary", func(r *reactive.ReadCtx) (any, error) {
+			return lateModel.Get(r)
+		}, app.WithDeps("late_model"))
+
+		// Also queue a link targeting "late_model" before creating it.
+		rt.Graph.Link("rate", "late_model")
+
+		lateModel = reactive.NewComputed(rt.Graph, "late_model", func(r *reactive.ReadCtx) (float64, error) {
+			return rate.Get(r) * 10, nil
+		})
+	})
+
+	m := a.Manifest(context.Background())
+	if onSessionInitRuns.Load() != 0 {
+		t.Fatalf("Manifest must not invoke OnSessionInit, got %d", onSessionInitRuns.Load())
+	}
+	if len(m.Outputs) != 1 || !slices.Contains(m.Outputs[0].Deps, "late_model") {
+		t.Fatalf("expected forward-referenced dep late_model on summary output, got %+v", m.Outputs)
+	}
+	if !strings.Contains(m.Mermaid, "n_rate --> n_late_model") || !strings.Contains(m.Mermaid, "n_late_model --> n_out_summary") {
+		t.Fatalf("expected forward-referenced edges in mermaid:\n%s", m.Mermaid)
+	}
+}

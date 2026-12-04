@@ -8,34 +8,42 @@ Every Pulse application can expose a machine-readable `AppManifest`—derived au
 
 By default, `App.Manifest(ctx)`, `GET /_pulse/manifest`, and `pulse inspect` **never execute output callbacks**. Inspecting a connected dashboard backed by PostgreSQL or an upstream HTTP API triggers **zero database queries and zero outbound HTTP requests**.
 
-To expose full input-to-output dependency lineage even before the first user visits the app, declare static dependencies when wiring your outputs or intermediate `Computed` nodes:
+### Separating Structural Registration from Live Initialization
+
+Declare your inputs, computed nodes, and outputs structurally at `Mount` time via `a.RegisterInputs`, `a.RegisterComputed`, and `a.RegisterOutputs`. When structural declarations are present, cold `App.Manifest` and `pulse inspect` calls build the complete graph **without invoking any `OnSession` or `OnSessionInit` hooks**:
 
 ```go
-a.OnSession(func(rt *app.Runtime) {
-    sev := app.Bind(rt, InputSeverity)
+func (m *IncidentModule) Mount(a *app.App) error {
+    a.RegisterInputs(InputSeverity)
+    a.RegisterOutputs(
+        app.OutputDef{ID: "incident_table", Template: "incident_table", Deps: []string{"severity"}},
+        app.OutputDef{ID: "audit_feed", Template: "audit_feed"},
+    )
 
-    // Static dependency declaration: pulse inspect sees severity -> out:incident_table
-    // without ever executing store.List(r, ...).
-    rt.Output("incident_table", "incident_table", func(r *reactive.ReadCtx) (any, error) {
-        return store.List(r, sev.Get(r))
-    }, app.WithInputDeps(InputSeverity))
-})
+    // Live connector/session setup only runs for real user sessions (never during inspection).
+    a.OnSessionInit(func(rt *app.Runtime) {
+        m.connector.WarmSession(rt.SessionID)
+    })
+
+    a.OnSession(func(rt *app.Runtime) {
+        sev := app.Bind(rt, InputSeverity)
+        rt.Output("incident_table", "incident_table", func(r *reactive.ReadCtx) (any, error) {
+            return m.store.List(r, sev.Get(r))
+        }, app.WithInputDeps(InputSeverity))
+    })
+    return nil
+}
 ```
 
-For multi-hop graphs with intermediate `reactive.Computed` nodes, link static edges explicitly with `rt.Graph.Link` and `app.WithDeps`:
+For multi-hop graphs with intermediate `reactive.Computed` nodes, `a.RegisterComputed` (or `rt.Graph.Link` + `app.WithDeps`) supports forward references regardless of declaration order:
 
 ```go
-remoteModel := reactive.NewComputed(rt.Graph, "remote_query", func(r *reactive.ReadCtx) (Result, error) {
-    return client.Fetch(r, region.Get(r))
-})
-rt.Graph.Link("region", "remote_query")
-rt.Output("remote_table", "remote_table", func(r *reactive.ReadCtx) (any, error) {
-    return remoteModel.Get(r)
-}, app.WithDeps("remote_query"))
+a.RegisterComputed("remote_query", "region")
+a.RegisterOutputs(app.OutputDef{ID: "remote_table", Template: "remote_table", Deps: []string{"remote_query"}})
 ```
 
 - **Live session edge reuse:** Once real user sessions have evaluated the graph, `App.Manifest` also merges observed dynamic edges from the active session graph read-only—still with zero extra I/O.
-- **Pure in-memory opt-in:** Side-effect-free calculators can opt into dry-run evaluation with `Config.ManifestEvaluateOutputs: true` or per-output `app.WithPureManifestEval()`. Even when enabled, connectors can guard any I/O using `if app.IsInspecting(r) { return emptyState, nil }`.
+- **Pure in-memory opt-in:** Side-effect-free calculators can opt into dry-run evaluation with `Config.ManifestEvaluateOutputs: true` or per-output `app.WithPureManifestEval()`. Even when enabled, connectors can guard any I/O using `if app.IsInspecting(r) { return emptyState, nil }` or `if rt.Inspecting() { ... }`.
 
 ## What `AppManifest` Contains
 

@@ -88,6 +88,11 @@ func (m *RegionSLAModule) Name() string { return "sla-" + m.ns.Prefix() }
 func (m *RegionSLAModule) Mount(a *app.App) error {
 	targetInput := m.ns.FloatInput("target", m.label+" Error Budget (%)", 99.9, app.FloatRange(95.0, 99.99), app.FloatStep(0.05))
 	a.RegisterInputs(targetInput)
+	a.RegisterOutputs(app.OutputDef{
+		ID:       m.ns.Key("budget"),
+		Template: "sla_card",
+		Deps:     []string{targetInput.Name()},
+	})
 	a.OnSession(func(rt *app.Runtime) {
 		target := app.Bind(rt, targetInput)
 		m.ns.Output(rt, "budget", "sla_card", func(r *reactive.ReadCtx) (any, error) {
@@ -113,6 +118,10 @@ func (m *IncidentModule) Name() string { return "incidents" }
 
 func (m *IncidentModule) Mount(a *app.App) error {
 	a.RegisterInputs(InputSeverity)
+	a.RegisterOutputs(
+		app.OutputDef{ID: "incident_table", Template: "incident_table", Deps: []string{InputSeverity.Name()}},
+		app.OutputDef{ID: "audit_feed", Template: "audit_feed"},
+	)
 	a.OnSession(func(rt *app.Runtime) {
 		sev := app.Bind(rt, InputSeverity)
 		rt.Output("incident_table", "incident_table", func(r *reactive.ReadCtx) (any, error) {

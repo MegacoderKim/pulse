@@ -68,41 +68,112 @@ func IsInspecting(ctx context.Context) bool {
 }
 
 // Manifest constructs a complete AppManifest from the app's registered inputs,
-// outputs, actions, routes, static dependency links (WithDeps / WithInputDeps /
-// Graph.Link), and any already-observed edges from active session runtimes.
+// outputs, actions, routes, static dependency links (RegisterOutputs /
+// RegisterComputed / WithDeps / WithInputDeps / Graph.Link), and any
+// already-observed edges from active session runtimes.
 //
-// By default Manifest never evaluates output callbacks, ensuring database
-// queries and network calls do not execute during `/_pulse/manifest` or
-// `pulse inspect`. Pure in-memory apps may opt into dry-run evaluation via
-// Config.ManifestEvaluateOutputs or per-output WithPureManifestEval().
+// When outputs or computed nodes are declared structurally via RegisterOutputs
+// or RegisterComputed, Manifest builds the graph without invoking any OnSession
+// or OnSessionInit hooks at all. Even when falling back to OnSession structural
+// wiring, OnSessionInit hooks are never invoked and output callbacks are never
+// evaluated by default (unless Config.ManifestEvaluateOutputs or
+// WithPureManifestEval() is explicitly enabled).
 func (a *App) Manifest(ctx context.Context) AppManifest {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
-	rt := a.newRuntime(nil)
+	var (
+		graph   *reactive.Graph
+		outputs []OutputManifest
+	)
 
-	// Merge any dependency edges already observed on active live runtimes
-	// (read-only snapshot — zero callback evaluations, zero DB or HTTP I/O).
-	if liveSnap, ok := a.latestLiveGraphSnapshot(); ok {
-		for _, edge := range liveSnap.Edges {
-			rt.Graph.Link(edge.From, edge.To)
+	if len(a.declaredOutputs) > 0 || len(a.declaredComputeds) > 0 {
+		// Pure structural manifest: never invokes OnSession or OnSessionInit hooks.
+		graph = reactive.NewGraph()
+		for _, name := range a.inputOrder {
+			graph.DeclareNode(name, reactive.KindSignal)
+		}
+		for _, cd := range a.declaredComputeds {
+			graph.DeclareNode(cd.id, reactive.KindComputed)
+			for _, dep := range cd.deps {
+				graph.Link(dep, cd.id)
+			}
+		}
+		for _, id := range a.declaredOutputOrder {
+			def := a.declaredOutputs[id]
+			nodeID := "out:" + def.ID
+			graph.DeclareNode(nodeID, reactive.KindComputed)
+			for _, dep := range def.Deps {
+				graph.Link(dep, nodeID)
+			}
+		}
+		if liveSnap, ok := a.latestLiveGraphSnapshot(); ok {
+			for _, n := range liveSnap.Nodes {
+				graph.DeclareNode(n.ID, n.Kind)
+			}
+			for _, edge := range liveSnap.Edges {
+				graph.Link(edge.From, edge.To)
+			}
+		}
+
+		graphSnap := graph.Inspect()
+		nodeDeps := make(map[string][]string, len(graphSnap.Nodes))
+		for _, n := range graphSnap.Nodes {
+			nodeDeps[n.ID] = n.Deps
+		}
+		outputs = make([]OutputManifest, 0, len(a.declaredOutputOrder))
+		for _, id := range a.declaredOutputOrder {
+			def := a.declaredOutputs[id]
+			outputs = append(outputs, OutputManifest{
+				ID:       def.ID,
+				TargetID: def.TargetID,
+				Template: def.Template,
+				Swap:     def.Swap,
+				Deps:     nodeDeps["out:"+def.ID],
+			})
+		}
+	} else {
+		rt := a.newManifestRuntime()
+		graph = rt.Graph
+
+		// Merge any dependency edges already observed on active live runtimes
+		// (read-only snapshot — zero callback evaluations, zero DB or HTTP I/O).
+		if liveSnap, ok := a.latestLiveGraphSnapshot(); ok {
+			for _, n := range liveSnap.Nodes {
+				graph.DeclareNode(n.ID, n.Kind)
+			}
+			for _, edge := range liveSnap.Edges {
+				graph.Link(edge.From, edge.To)
+			}
+		}
+
+		// Only evaluate outputs explicitly marked safe for dry-run inspection.
+		inspectCtx := withInspecting(ctx)
+		for _, out := range rt.orderedOutputs() {
+			if a.cfg.ManifestEvaluateOutputs || out.evalOnManifest {
+				_, _ = out.computed.GetContext(inspectCtx)
+			}
+		}
+
+		graphSnap := graph.Inspect()
+		nodeDeps := make(map[string][]string, len(graphSnap.Nodes))
+		for _, n := range graphSnap.Nodes {
+			nodeDeps[n.ID] = n.Deps
+		}
+		outputs = make([]OutputManifest, 0, len(rt.outputOrder))
+		for _, out := range rt.orderedOutputs() {
+			outputs = append(outputs, OutputManifest{
+				ID:       out.ID,
+				TargetID: out.TargetID,
+				Template: out.Template,
+				Swap:     out.Swap,
+				Deps:     nodeDeps[out.nodeID()],
+			})
 		}
 	}
 
-	// Only evaluate outputs explicitly marked safe for dry-run inspection.
-	inspectCtx := withInspecting(ctx)
-	for _, out := range rt.orderedOutputs() {
-		if a.cfg.ManifestEvaluateOutputs || out.evalOnManifest {
-			_, _ = out.computed.GetContext(inspectCtx)
-		}
-	}
-
-	graphSnap := rt.Graph.Inspect()
-	nodeDeps := make(map[string][]string, len(graphSnap.Nodes))
-	for _, n := range graphSnap.Nodes {
-		nodeDeps[n.ID] = n.Deps
-	}
+	graphSnap := graph.Inspect()
 
 	inputs := make([]InputManifest, 0, len(a.inputOrder))
 	for _, name := range a.inputOrder {
@@ -113,17 +184,6 @@ func (a *App) Manifest(ctx context.Context) AppManifest {
 			Kind:        spec.Kind(),
 			Default:     spec.DefaultAny(),
 			Constraints: spec.Constraints(),
-		})
-	}
-
-	outputs := make([]OutputManifest, 0, len(rt.outputOrder))
-	for _, out := range rt.orderedOutputs() {
-		outputs = append(outputs, OutputManifest{
-			ID:       out.ID,
-			TargetID: out.TargetID,
-			Template: out.Template,
-			Swap:     out.Swap,
-			Deps:     nodeDeps[out.nodeID()],
 		})
 	}
 
@@ -176,7 +236,7 @@ func (a *App) Manifest(ctx context.Context) AppManifest {
 		Actions:     actions,
 		Routes:      routes,
 		Graph:       graphSnap,
-		Mermaid:     rt.Graph.Mermaid(),
+		Mermaid:     graph.Mermaid(),
 	}
 }
 

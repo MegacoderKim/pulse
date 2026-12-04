@@ -109,10 +109,17 @@ type Runtime struct {
 	mu          sync.Mutex
 	SessionID   string
 	Graph       *reactive.Graph
+	inspecting  bool
 	signals     map[string]any // name -> *reactive.Signal[T]
 	setters     map[string]signalSetter
 	outputs     map[string]*outputBinding
 	outputOrder []string
+}
+
+// Inspecting reports whether this Runtime was constructed solely for manifest
+// inspection rather than a live user session.
+func (rt *Runtime) Inspecting() bool {
+	return rt != nil && rt.inspecting
 }
 
 func newRuntimeInstance(sessionID string) *Runtime {
