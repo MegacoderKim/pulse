@@ -774,36 +774,46 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rt.mu.Lock()
-	// Full-page reloads on an existing cached session invalidate memoized outputs
-	// so external data stores (such as PostgreSQL) are re-read cleanly instead of
-	// serving stale cached fragments.
-	if reused {
-		rt.Graph.InvalidateAll()
-	}
-	// Optional URL query-string bookmarking hydration (GET /?rate=3.5&horizon=40).
-	if a.cfg.BookmarkURL && len(r.URL.Query()) > 0 {
-		q := r.URL.Query()
-		_, _ = rt.Graph.Batch(ctx, func() error {
-			for name, spec := range a.inputs {
-				if q.Has(name) {
-					if parsed, err := spec.Parse(q.Get(name)); err == nil {
-						if setter, ok := rt.setters[name]; ok {
-							_, _ = setter.setAny(ctx, parsed)
+	var (
+		outputs   map[string]any
+		evalErr   error
+		inputs    map[string]any
+		graphSnap reactive.GraphSnapshot
+		graphSVG  template.HTML
+		mermaid   string
+	)
+	func() {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		// Full-page reloads on an existing cached session invalidate memoized outputs
+		// so external data stores (such as PostgreSQL) are re-read cleanly instead of
+		// serving stale cached fragments.
+		if reused {
+			rt.Graph.InvalidateAll()
+		}
+		// Optional URL query-string bookmarking hydration (GET /?rate=3.5&horizon=40).
+		if a.cfg.BookmarkURL && len(r.URL.Query()) > 0 {
+			q := r.URL.Query()
+			_, _ = rt.Graph.Batch(ctx, func() error {
+				for name, spec := range a.inputs {
+					if q.Has(name) {
+						if parsed, err := spec.Parse(q.Get(name)); err == nil {
+							if setter, ok := rt.setters[name]; ok {
+								_, _ = setter.setAny(ctx, parsed)
+							}
 						}
 					}
 				}
-			}
-			return nil
-		})
-	}
-	outputs, evalErr := rt.EvalOutputs(ctx)
-	inputs := rt.Values()
-	graphSnap := rt.Graph.Inspect()
-	// #nosec G203 -- reactive DAG SVG is generated internally with html.EscapeString on all node labels.
-	graphSVG := template.HTML(rt.Graph.SVG())
-	mermaid := rt.Graph.Mermaid()
-	rt.mu.Unlock()
+				return nil
+			})
+		}
+		outputs, evalErr = rt.EvalOutputs(ctx)
+		inputs = rt.Values()
+		graphSnap = rt.Graph.Inspect()
+		// #nosec G203 -- reactive DAG SVG is generated internally with html.EscapeString on all node labels.
+		graphSVG = template.HTML(rt.Graph.SVG())
+		mermaid = rt.Graph.Mermaid()
+	}()
 
 	if evalErr != nil {
 		a.writeServerError(w, r, evalErr)
@@ -940,75 +950,93 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 	)
 
 	for attempt := 0; attempt < maxCASRetries; attempt++ {
-		rt.mu.Lock()
-		baseVersion := rt.version
-		committedSnap := &session.Snapshot{
-			ID:        rt.SessionID,
-			Version:   rt.version,
-			UpdatedAt: rt.updatedAt,
-			Values:    rt.Values(),
-		}
-		var batchErr error
-		cs, batchErr = rt.Graph.Batch(ctx, func() error {
-			for name, val := range parsed {
-				setter, ok := rt.setters[name]
-				if !ok {
-					return fmt.Errorf("signal %q not bound in session", name)
+		var (
+			baseVersion   uint64
+			committedSnap *session.Snapshot
+			evalRenderErr error
+		)
+		func() {
+			rt.mu.Lock()
+			defer func() {
+				if pv := recover(); pv != nil {
+					if committedSnap != nil {
+						a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+					}
+					rt.mu.Unlock()
+					panic(pv)
 				}
-				if _, err := setter.setAny(ctx, val); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if batchErr != nil {
-			a.applySnapshotValuesLocked(ctx, rt, committedSnap)
-			rt.mu.Unlock()
-			a.writeServerError(w, r, batchErr)
-			return
-		}
-
-		// Render ONLY outputs that were actually invalidated by this change set
-		// (or re-rendered after a CAS merge retry).
-		oobBuf.Reset()
-		for name := range parsed {
-			oobBuf.WriteString(htmx.WrapOOB("div", "error-"+name, "innerHTML", ""))
-		}
-
-		invalidatedOutputs = invalidatedOutputs[:0]
-		skippedOutputs = skippedOutputs[:0]
-		for _, out := range rt.orderedOutputs() {
-			if attempt == 0 && !cs.HasInvalidated(out.nodeID()) {
-				skippedOutputs = append(skippedOutputs, out.ID)
-				continue
-			}
-			invalidatedOutputs = append(invalidatedOutputs, out.ID)
-			val, err := out.computed.GetContext(ctx)
-			if err != nil {
-				a.applySnapshotValuesLocked(ctx, rt, committedSnap)
 				rt.mu.Unlock()
-				a.writeServerError(w, r, fmt.Errorf("output %q: %w", out.ID, err))
+			}()
+
+			baseVersion = rt.version
+			committedSnap = &session.Snapshot{
+				ID:        rt.SessionID,
+				Version:   rt.version,
+				UpdatedAt: rt.updatedAt,
+				Values:    rt.Values(),
+			}
+			var batchErr error
+			cs, batchErr = rt.Graph.Batch(ctx, func() error {
+				for name, val := range parsed {
+					setter, ok := rt.setters[name]
+					if !ok {
+						return fmt.Errorf("signal %q not bound in session", name)
+					}
+					if _, err := setter.setAny(ctx, val); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			if batchErr != nil {
+				a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+				evalRenderErr = batchErr
 				return
 			}
-			if a.cfg.Renderer != nil {
-				frag, err := a.cfg.Renderer.RenderFragment(ctx, out.Template, val)
+
+			// Render ONLY outputs that were actually invalidated by this change set
+			// (or re-rendered after a CAS merge retry).
+			oobBuf.Reset()
+			for name := range parsed {
+				oobBuf.WriteString(htmx.WrapOOB("div", "error-"+name, "innerHTML", ""))
+			}
+
+			invalidatedOutputs = invalidatedOutputs[:0]
+			skippedOutputs = skippedOutputs[:0]
+			for _, out := range rt.orderedOutputs() {
+				if attempt == 0 && !cs.HasInvalidated(out.nodeID()) {
+					skippedOutputs = append(skippedOutputs, out.ID)
+					continue
+				}
+				invalidatedOutputs = append(invalidatedOutputs, out.ID)
+				val, err := out.computed.GetContext(ctx)
 				if err != nil {
 					a.applySnapshotValuesLocked(ctx, rt, committedSnap)
-					rt.mu.Unlock()
-					a.writeServerError(w, r, fmt.Errorf("render output %q: %w", out.ID, err))
+					evalRenderErr = fmt.Errorf("output %q: %w", out.ID, err)
 					return
 				}
-				oobBuf.WriteString(htmx.WrapOOB("div", out.TargetID, out.Swap, string(frag)))
+				if a.cfg.Renderer != nil {
+					frag, err := a.cfg.Renderer.RenderFragment(ctx, out.Template, val)
+					if err != nil {
+						a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+						evalRenderErr = fmt.Errorf("render output %q: %w", out.ID, err)
+						return
+					}
+					oobBuf.WriteString(htmx.WrapOOB("div", out.TargetID, out.Swap, string(frag)))
+				}
 			}
-		}
 
-		snap = &session.Snapshot{
-			ID:          rt.SessionID,
-			PrincipalID: curPID,
-			Version:     baseVersion,
-			Values:      rt.Values(),
+			snap = &session.Snapshot{
+				ID:          rt.SessionID,
+				PrincipalID: curPID,
+				Version:     baseVersion,
+				Values:      rt.Values(),
+			}
+		}()
+		if evalRenderErr != nil {
+			a.writeServerError(w, r, evalRenderErr)
+			return
 		}
-		rt.mu.Unlock()
 
 		restoreCommitted := func() {
 			if latest, loadErr := a.cfg.SessionStore.Load(ctx, rt.SessionID); loadErr == nil && latest != nil {

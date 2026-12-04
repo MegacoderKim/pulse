@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/reactive"
@@ -415,5 +416,68 @@ func TestRotateSessionOwnershipAndAccountSwitch(t *testing.T) {
 	anonAfterBob := rotate(bobCookie, nil)
 	if body := readScore(anonAfterBob, nil); !strings.Contains(body, "Score=20.0") {
 		t.Fatalf("authenticated->anonymous rotation leaked Bob's inputs! want Score=20.0, got: %s", body)
+	}
+}
+
+func TestActionPanicReleasesSessionLockAndRecovers(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.RegisterAction(app.ActionDef{
+		Name: "boom",
+		Handler: func(ac *app.ActionContext) error {
+			// Mutate an input before panicking to verify both lock release and rollback.
+			app.Bind(ac.Runtime, testRate).Set(9.5)
+			panic("unexpected action crash")
+		},
+	})
+	handler := a.Handler()
+
+	// Establish a session cookie.
+	initRec := httptest.NewRecorder()
+	handler.ServeHTTP(initRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	cookie := initRec.Result().Cookies()[0]
+
+	// Invoke panicking action -> HTTP recovery returns 500.
+	panicReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/boom", nil)
+	panicReq.Header.Set("HX-Request", "true")
+	panicReq.AddCookie(cookie)
+	panicRec := httptest.NewRecorder()
+	handler.ServeHTTP(panicRec, panicReq)
+	if panicRec.Code != http.StatusInternalServerError {
+		t.Fatalf("panicking action status = %d, want 500", panicRec.Code)
+	}
+
+	// Subsequent requests on the SAME session MUST complete promptly (no mutex deadlock)
+	// and must not see the uncommitted 9.5 mutation from the panicked action.
+	done := make(chan string, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			done <- "STATUS_ERR"
+			return
+		}
+		done <- rec.Body.String()
+	}()
+
+	select {
+	case body := <-done:
+		if !strings.Contains(body, "Score=20.0") {
+			t.Fatalf("subsequent GET / after panic expected default Score=20.0, got: %s", body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("subsequent request on same session deadlocked after action panic")
+	}
+
+	// Also verify a subsequent input mutation completes cleanly on the same session.
+	updReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/rate", strings.NewReader("rate=4"))
+	updReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	updReq.Header.Set("HX-Request", "true")
+	updReq.AddCookie(cookie)
+	updRec := httptest.NewRecorder()
+	handler.ServeHTTP(updRec, updReq)
+	if updRec.Code != http.StatusOK || !strings.Contains(updRec.Body.String(), "Score=40.0") {
+		t.Fatalf("subsequent input update after panic failed: %d %s", updRec.Code, updRec.Body.String())
 	}
 }

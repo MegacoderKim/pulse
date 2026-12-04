@@ -145,44 +145,19 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rt.mu.Lock()
-	beforeEpoch := rt.Graph.Epoch()
-	baseVersion := rt.version
-	beforeValues := rt.Values()
-	committedSnap := &session.Snapshot{
-		ID:        rt.SessionID,
-		Version:   rt.version,
-		UpdatedAt: rt.updatedAt,
-		Values:    beforeValues,
-	}
-	ac := &ActionContext{
-		Context:   ctx,
-		Runtime:   rt,
-		Request:   r,
-		Principal: principal,
-		Params:    r.Form,
-		Bus:       a.cfg.EventBus,
-	}
-
-	actErr := def.Handler(ac)
-	if actErr != nil {
-		if len(diffSessionValues(beforeValues, rt.Values())) > 0 {
-			a.applySnapshotValuesLocked(ctx, rt, committedSnap)
-		}
-		rt.mu.Unlock()
-		if a.cfg.Telemetry != nil {
-			a.cfg.Telemetry.RecordAction(name, time.Since(start), actErr)
-		}
-		if isMaxBytesErr(actErr) {
-			a.writeToastError(w, http.StatusRequestEntityTooLarge, "Uploaded payload exceeds size limit")
-			return
-		}
-		a.writeToastError(w, http.StatusUnprocessableEntity, actErr.Error())
-		return
-	}
-
-	afterValues := rt.Values()
-	changedInputs := diffSessionValues(beforeValues, afterValues)
+	var (
+		beforeEpoch   uint64
+		baseVersion   uint64
+		beforeValues  map[string]any
+		committedSnap *session.Snapshot
+		ac            *ActionContext
+		actErr        error
+		afterValues   map[string]any
+		changedInputs map[string]any
+		oobBuf        bytes.Buffer
+		refreshed     []string
+		renderErr     error
+	)
 
 	renderActionOutputsLocked := func(mergeCS *reactive.ChangeSet, prevRefreshed map[string]struct{}) (bytes.Buffer, []string, error) {
 		var buf bytes.Buffer
@@ -217,12 +192,69 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 		return buf, ids, nil
 	}
 
-	oobBuf, refreshed, renderErr := renderActionOutputsLocked(nil, nil)
-	if renderErr != nil {
-		if len(changedInputs) > 0 {
-			a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+	func() {
+		rt.mu.Lock()
+		defer func() {
+			if pv := recover(); pv != nil {
+				if committedSnap != nil && len(diffSessionValues(beforeValues, rt.Values())) > 0 {
+					a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+				}
+				rt.mu.Unlock()
+				panic(pv)
+			}
+			rt.mu.Unlock()
+		}()
+
+		beforeEpoch = rt.Graph.Epoch()
+		baseVersion = rt.version
+		beforeValues = rt.Values()
+		committedSnap = &session.Snapshot{
+			ID:        rt.SessionID,
+			Version:   rt.version,
+			UpdatedAt: rt.updatedAt,
+			Values:    beforeValues,
 		}
-		rt.mu.Unlock()
+		ac = &ActionContext{
+			Context:   ctx,
+			Runtime:   rt,
+			Request:   r,
+			Principal: principal,
+			Params:    r.Form,
+			Bus:       a.cfg.EventBus,
+		}
+
+		actErr = def.Handler(ac)
+		if actErr != nil {
+			if len(diffSessionValues(beforeValues, rt.Values())) > 0 {
+				a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+			}
+			return
+		}
+
+		afterValues = rt.Values()
+		changedInputs = diffSessionValues(beforeValues, afterValues)
+
+		oobBuf, refreshed, renderErr = renderActionOutputsLocked(nil, nil)
+		if renderErr != nil {
+			if len(changedInputs) > 0 {
+				a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+			}
+			return
+		}
+	}()
+
+	if actErr != nil {
+		if a.cfg.Telemetry != nil {
+			a.cfg.Telemetry.RecordAction(name, time.Since(start), actErr)
+		}
+		if isMaxBytesErr(actErr) {
+			a.writeToastError(w, http.StatusRequestEntityTooLarge, "Uploaded payload exceeds size limit")
+			return
+		}
+		a.writeToastError(w, http.StatusUnprocessableEntity, actErr.Error())
+		return
+	}
+	if renderErr != nil {
 		if a.cfg.Telemetry != nil {
 			a.cfg.Telemetry.RecordAction(name, time.Since(start), renderErr)
 		}
@@ -232,9 +264,7 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 
 	// Read-only actions (no input signal mutations) skip snapshot persistence
 	// entirely so they can never clobber concurrent edits committed on other replicas.
-	if len(changedInputs) == 0 {
-		rt.mu.Unlock()
-	} else {
+	if len(changedInputs) > 0 {
 		curPID := principalID(principal)
 		snap := &session.Snapshot{
 			ID:          rt.SessionID,
@@ -242,7 +272,6 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 			Version:     baseVersion,
 			Values:      afterValues,
 		}
-		rt.mu.Unlock()
 
 		const maxCASRetries = 6
 		casStore, hasCAS := a.cfg.SessionStore.(session.CASStore)
@@ -313,50 +342,60 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 
 				// Merge ONLY the inputs mutated by this action onto the latest committed
 				// snapshot without replaying def.Handler(ac) side effects.
-				rt.mu.Lock()
-				a.applySnapshotValuesLocked(ctx, rt, latest)
-				baseVersion = rt.version
-				mergeCS, batchErr := rt.Graph.Batch(ctx, func() error {
-					for key, val := range changedInputs {
-						setter, ok := rt.setters[key]
-						if !ok {
-							continue
+				var mergeErr error
+				func() {
+					rt.mu.Lock()
+					defer func() {
+						if pv := recover(); pv != nil {
+							a.applySnapshotValuesLocked(ctx, rt, latest)
+							rt.mu.Unlock()
+							panic(pv)
 						}
-						if _, err := setter.setAny(ctx, val); err != nil {
-							return err
-						}
-					}
-					return nil
-				})
-				if batchErr != nil {
+						rt.mu.Unlock()
+					}()
+
 					a.applySnapshotValuesLocked(ctx, rt, latest)
-					rt.mu.Unlock()
-					if a.cfg.Telemetry != nil {
-						a.cfg.Telemetry.RecordAction(name, time.Since(start), batchErr)
+					baseVersion = rt.version
+					mergeCS, batchErr := rt.Graph.Batch(ctx, func() error {
+						for key, val := range changedInputs {
+							setter, ok := rt.setters[key]
+							if !ok {
+								continue
+							}
+							if _, err := setter.setAny(ctx, val); err != nil {
+								return err
+							}
+						}
+						return nil
+					})
+					if batchErr != nil {
+						a.applySnapshotValuesLocked(ctx, rt, latest)
+						mergeErr = fmt.Errorf("action %q merge session: %w", name, batchErr)
+						return
 					}
-					a.writeServerError(w, r, fmt.Errorf("action %q merge session: %w", name, batchErr))
+					oobBuf, refreshed, renderErr = renderActionOutputsLocked(mergeCS, prevRefreshed)
+					if renderErr != nil {
+						a.applySnapshotValuesLocked(ctx, rt, latest)
+						mergeErr = renderErr
+						return
+					}
+					for _, id := range refreshed {
+						prevRefreshed[id] = struct{}{}
+					}
+					snap = &session.Snapshot{
+						ID:          rt.SessionID,
+						PrincipalID: curPID,
+						Version:     baseVersion,
+						Values:      rt.Values(),
+					}
+				}()
+				if mergeErr != nil {
+					if a.cfg.Telemetry != nil {
+						a.cfg.Telemetry.RecordAction(name, time.Since(start), mergeErr)
+					}
+					a.writeServerError(w, r, mergeErr)
 					return
 				}
-				oobBuf, refreshed, renderErr = renderActionOutputsLocked(mergeCS, prevRefreshed)
-				if renderErr != nil {
-					a.applySnapshotValuesLocked(ctx, rt, latest)
-					rt.mu.Unlock()
-					if a.cfg.Telemetry != nil {
-						a.cfg.Telemetry.RecordAction(name, time.Since(start), renderErr)
-					}
-					a.writeServerError(w, r, renderErr)
-					return
-				}
-				for _, id := range refreshed {
-					prevRefreshed[id] = struct{}{}
-				}
-				snap = &session.Snapshot{
-					ID:          rt.SessionID,
-					PrincipalID: curPID,
-					Version:     baseVersion,
-					Values:      rt.Values(),
-				}
-				rt.mu.Unlock()
 			}
 		}
 	}
