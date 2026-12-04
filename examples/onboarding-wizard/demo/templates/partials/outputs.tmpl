@@ -1,0 +1,129 @@
+{{define "wizard_panel"}}
+<div class="pulse-card">
+  <div class="is-flex is-justify-content-space-between is-align-items-center mb-2">
+    <span class="pulse-card-title">Step {{.Step}} of 4</span>
+    <span class="pulse-pill">{{.ProgressPct}}% Complete</span>
+  </div>
+  <progress class="progress is-small is-primary mb-4" value="{{.ProgressPct}}" max="100">{{.ProgressPct}}%</progress>
+
+  <div class="columns is-mobile has-text-centered is-size-7 mb-4">
+    <div class="column {{if ge .Step 1}}has-text-weight-bold{{else}}has-text-grey{{end}}">1. Account</div>
+    <div class="column {{if ge .Step 2}}has-text-weight-bold{{else}}has-text-grey{{end}}">2. Organization</div>
+    <div class="column {{if ge .Step 3}}has-text-weight-bold{{else}}has-text-grey{{end}}">3. Plan &amp; Region</div>
+    <div class="column {{if ge .Step 4}}has-text-weight-bold{{else}}has-text-grey{{end}}">4. Review</div>
+  </div>
+
+  {{if .StepError}}
+  <div class="notification is-danger is-light py-2 px-3 is-size-7 mb-4">{{.StepError}}</div>
+  {{end}}
+
+  {{if .Provisioned}}
+  <div class="notification is-success is-light mb-4">
+    <p class="has-text-weight-bold mb-1">Workspace Provisioned: <code>{{.Provisioned}}</code></p>
+    <p class="is-size-7">Provisioned at <code>{{.ProvisionedT}}</code> for <strong>{{.OrgName}}</strong> ({{.FullName}} · {{.WorkEmail}}) in <code>{{.Region}}</code> on the <strong>{{.Plan}}</strong> tier.</p>
+  </div>
+  <button type="button" class="button is-small is-light"
+    hx-post="{{.BasePath}}/_pulse/action/wizard_step" hx-vals='{"direction":"restart"}' hx-swap="none">
+    Start Another Workspace
+  </button>
+
+  {{else if eq .Step 1}}
+  <form hx-post="{{.BasePath}}/_pulse/action/wizard_step" hx-swap="none">
+    <input type="hidden" name="direction" value="next">
+    <div class="field">
+      <label class="label is-size-7">Full Name</label>
+      <input class="input is-small" type="text" name="full_name" value="{{.FullName}}" required>
+    </div>
+    <div class="field">
+      <label class="label is-size-7">Work Email (validated on server)</label>
+      <input class="input is-small" type="text" name="work_email" value="{{.WorkEmail}}" required>
+    </div>
+    <div class="has-text-right mt-4">
+      <button type="submit" class="button is-small is-primary">Continue to Organization →</button>
+    </div>
+  </form>
+
+  {{else if eq .Step 2}}
+  <form hx-post="{{.BasePath}}/_pulse/action/wizard_step" hx-swap="none">
+    <input type="hidden" name="direction" value="next">
+    <div class="field">
+      <label class="label is-size-7">Organization Name</label>
+      <input class="input is-small" type="text" name="org_name" value="{{.OrgName}}" required>
+    </div>
+    <div class="columns">
+      <div class="column is-6">
+        <label class="label is-size-7">Team Size</label>
+        <div class="select is-small is-fullwidth">
+          <select name="team_band">
+            <option value="1-25" {{if eq .TeamBand "1-25"}}selected{{end}}>1–25 engineers</option>
+            <option value="25-100" {{if eq .TeamBand "25-100"}}selected{{end}}>25–100 engineers</option>
+            <option value="100+" {{if eq .TeamBand "100+"}}selected{{end}}>100+ engineers</option>
+          </select>
+        </div>
+      </div>
+      <div class="column is-6">
+        <label class="label is-size-7">Industry</label>
+        <input class="input is-small" type="text" name="industry" value="{{.Industry}}">
+      </div>
+    </div>
+    <div class="is-flex is-justify-content-space-between mt-4">
+      <button type="button" class="button is-small is-light"
+        hx-post="{{.BasePath}}/_pulse/action/wizard_step" hx-vals='{"direction":"back"}' hx-swap="none">← Back</button>
+      <button type="submit" class="button is-small is-primary">Continue to Plan &amp; Region →</button>
+    </div>
+  </form>
+
+  {{else if eq .Step 3}}
+  <form hx-post="{{.BasePath}}/_pulse/action/wizard_step" hx-swap="none">
+    <input type="hidden" name="direction" value="next">
+    <div class="columns">
+      <div class="column is-6">
+        <label class="label is-size-7">Workspace Plan</label>
+        <div class="select is-small is-fullwidth">
+          <select name="plan">
+            <option value="starter" {{if eq .Plan "starter"}}selected{{end}}>Starter ($49/mo)</option>
+            <option value="growth" {{if eq .Plan "growth"}}selected{{end}}>Growth ($199/mo)</option>
+            <option value="enterprise" {{if eq .Plan "enterprise"}}selected{{end}}>Enterprise ($699/mo)</option>
+          </select>
+        </div>
+      </div>
+      <div class="column is-6">
+        <label class="label is-size-7">Data Residency Region</label>
+        <div class="select is-small is-fullwidth">
+          <select name="region">
+            <option value="us-east" {{if eq .Region "us-east"}}selected{{end}}>US East (Virginia)</option>
+            <option value="eu-central" {{if eq .Region "eu-central"}}selected{{end}}>EU Central (Frankfurt)</option>
+            <option value="ap-southeast" {{if eq .Region "ap-southeast"}}selected{{end}}>AP Southeast (Singapore)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <label class="checkbox is-size-7">
+      <input type="checkbox" name="enable_sso" value="true" {{if .EnableSSO}}checked{{end}}>
+      Enable OIDC / SAML 2.0 Single Sign-On enforcement
+    </label>
+    <div class="is-flex is-justify-content-space-between mt-4">
+      <button type="button" class="button is-small is-light"
+        hx-post="{{.BasePath}}/_pulse/action/wizard_step" hx-vals='{"direction":"back"}' hx-swap="none">← Back</button>
+      <button type="submit" class="button is-small is-primary">Review &amp; Confirm →</button>
+    </div>
+  </form>
+
+  {{else}}
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-4">
+    <tbody>
+      <tr><td>Admin Account</td><td class="has-text-weight-semibold">{{.FullName}} ({{.WorkEmail}})</td></tr>
+      <tr><td>Organization</td><td>{{.OrgName}} · {{.TeamBand}} · {{.Industry}}</td></tr>
+      <tr><td>Plan &amp; Billing</td><td><strong>{{.Plan}}</strong> ({{.PlanPrice}})</td></tr>
+      <tr><td>Region &amp; SSO</td><td><code>{{.Region}}</code> · SSO={{.EnableSSO}}</td></tr>
+    </tbody>
+  </table>
+  <div class="is-flex is-justify-content-space-between">
+    <button type="button" class="button is-small is-light"
+      hx-post="{{.BasePath}}/_pulse/action/wizard_step" hx-vals='{"direction":"back"}' hx-swap="none">← Back</button>
+    <button type="button" class="button is-small is-success"
+      hx-post="{{.BasePath}}/_pulse/action/wizard_step" hx-vals='{"direction":"next"}' hx-swap="none">Provision Workspace ✓</button>
+  </div>
+  {{end}}
+</div>
+{{end}}

@@ -1,0 +1,70 @@
+{{define "catalog_panel"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Warehouse SKU Catalog</span>
+    {{if gt .LowStock 0}}
+      <span class="tag is-danger is-light">{{.LowStock}} Low Stock Alert(s)</span>
+    {{else}}
+      <span class="tag is-success is-light">All SKUs Healthy</span>
+    {{end}}
+  </div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+    <thead><tr><th>SKU</th><th>Product</th><th class="has-text-right">Price</th><th class="has-text-right">Stock</th><th class="has-text-right">Actions</th></tr></thead>
+    <tbody>
+      {{$bp := .BasePath}}
+      {{range .SKUs}}
+      <tr>
+        <td><code>{{.SKU}}</code></td>
+        <td class="has-text-weight-semibold">{{.Name}}</td>
+        <td class="has-text-right">${{printf "%.2f" .UnitPrice}}</td>
+        <td class="has-text-right">
+          {{if le .Stock .ReorderAt}}<span class="tag is-danger is-light">{{.Stock}} (Low)</span>{{else}}{{.Stock}}{{end}}
+        </td>
+        <td class="has-text-right">
+          <button type="button" class="button is-small is-light" hx-post="{{$bp}}/_pulse/action/adjust_stock" hx-vals='{"sku":"{{.SKU}}","delta":"5"}' hx-swap="none">+5 Stock</button>
+          <button type="button" class="button is-small is-primary is-light" hx-post="{{$bp}}/_pulse/action/invoice_qty" hx-vals='{"sku":"{{.SKU}}","delta":"1"}' hx-swap="none">+1 Invoice</button>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{define "invoice_panel"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Live Invoice Draft</span>
+    <span class="pulse-pill">{{.Date}}</span>
+  </div>
+  <p class="is-size-7 mb-3"><strong>Bill To:</strong> {{.Customer}}</p>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-3">
+    <thead><tr><th>Item</th><th class="has-text-right">Qty</th><th class="has-text-right">Total</th><th></th></tr></thead>
+    <tbody>
+      {{$bp := .BasePath}}
+      {{range .Lines}}
+      <tr>
+        <td>{{.Name}}</td>
+        <td class="has-text-right">{{.Qty}}</td>
+        <td class="has-text-right">${{printf "%.2f" .LineTotal}}</td>
+        <td class="has-text-right">
+          <button type="button" class="button is-small is-light" hx-post="{{$bp}}/_pulse/action/invoice_qty" hx-vals='{"sku":"{{.SKU}}","delta":"-1"}' hx-swap="none">−</button>
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="has-text-grey">Click "+1 Invoice" on any SKU to add line items.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+  <div class="is-size-7">
+    <div class="is-flex is-justify-content-space-between"><span>Subtotal</span><span>${{printf "%.2f" .Subtotal}}</span></div>
+    <div class="is-flex is-justify-content-space-between has-text-grey"><span>Discount ({{.DiscPct}}%)</span><span>−${{printf "%.2f" .Discount}}</span></div>
+    <div class="is-flex is-justify-content-space-between has-text-grey"><span>Tax ({{printf "%.1f" .TaxPct}}%)</span><span>${{printf "%.2f" .Tax}}</span></div>
+    <hr class="my-2">
+    <div class="is-flex is-justify-content-space-between is-size-6 has-text-weight-bold">
+      <span>Grand Total</span>
+      <span style="color:var(--pulse-accent);">${{printf "%.2f" .Grand}}</span>
+    </div>
+  </div>
+</div>
+{{end}}

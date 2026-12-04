@@ -1,0 +1,84 @@
+{{define "content"}}
+<div class="is-flex is-justify-content-space-between is-align-items-center is-flex-wrap-wrap mb-4" style="gap:0.75rem;">
+  <div>
+    <h1 class="title is-4 mb-1">Expense Approval Workflow</h1>
+    <p class="is-size-7 has-text-grey">Submit itemized claims as an Employee, switch to Manager to approve/reject (Employee clicks return real HTTP 403), inspect spend by category, and export CSV.</p>
+  </div>
+  <div class="is-flex is-align-items-center" style="gap:0.5rem;">
+    <span class="tag is-primary is-light">{{.Principal.Name}}</span>
+    <form method="POST" action="{{.BasePath}}/switch-role">
+      <input type="hidden" name="role" value="{{if .Principal.HasRole "manager"}}employee{{else}}manager{{end}}">
+      <button type="submit" class="button is-small is-light">
+        Switch to {{if .Principal.HasRole "manager"}}Employee (Test 403){{else}}Manager (Approve){{end}}
+      </button>
+    </form>
+    <a class="button is-small is-info is-light" href="{{.BasePath}}/export.csv">Export CSV</a>
+  </div>
+</div>
+
+<div id="expense_kpis" class="mb-4">{{template "expense_kpis" .Outputs.expense_kpis}}</div>
+
+<div class="columns">
+  <div class="column is-4">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-title mb-3">Submit Expense Claim</div>
+      <form hx-post="{{.BasePath}}/_pulse/action/submit_expense" hx-swap="none">
+        <div class="field">
+          <label class="label is-size-7">Description</label>
+          <input class="input is-small" type="text" name="title" placeholder="Cloud Summit Train Ticket" required>
+        </div>
+        <div class="columns is-mobile mb-2">
+          <div class="column is-6">
+            <label class="label is-size-7">Category</label>
+            <div class="select is-small is-fullwidth">
+              <select name="category">
+                <option value="travel">Travel</option>
+                <option value="software">Software</option>
+                <option value="meals">Meals</option>
+                <option value="hardware">Hardware</option>
+              </select>
+            </div>
+          </div>
+          <div class="column is-6">
+            <label class="label is-size-7">Amount ($)</label>
+            <input class="input is-small" type="number" name="amount" step="0.01" min="1" value="185.00" required>
+          </div>
+        </div>
+        <button type="submit" class="button is-small is-primary is-fullwidth">Submit Claim</button>
+      </form>
+    </div>
+
+    <div id="spend_donut">{{template "spend_donut" .Outputs.spend_donut}}</div>
+  </div>
+
+  <div class="column is-8">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Expense Queue</span>
+        <div class="is-flex" style="gap:0.5rem;">
+          <div class="select is-small">
+            <select name="status" hx-post="{{.BasePath}}/_pulse/input/status" hx-trigger="change" hx-swap="none">
+              <option value="all" {{if eq .Inputs.status "all"}}selected{{end}}>All Statuses</option>
+              <option value="pending" {{if eq .Inputs.status "pending"}}selected{{end}}>Pending</option>
+              <option value="approved" {{if eq .Inputs.status "approved"}}selected{{end}}>Approved</option>
+              <option value="rejected" {{if eq .Inputs.status "rejected"}}selected{{end}}>Rejected</option>
+            </select>
+          </div>
+          <div class="select is-small">
+            <select name="category" hx-post="{{.BasePath}}/_pulse/input/category" hx-trigger="change" hx-swap="none">
+              <option value="all" {{if eq .Inputs.category "all"}}selected{{end}}>All Categories</option>
+              <option value="travel" {{if eq .Inputs.category "travel"}}selected{{end}}>Travel</option>
+              <option value="software" {{if eq .Inputs.category "software"}}selected{{end}}>Software</option>
+              <option value="meals" {{if eq .Inputs.category "meals"}}selected{{end}}>Meals</option>
+              <option value="hardware" {{if eq .Inputs.category "hardware"}}selected{{end}}>Hardware</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div id="expense_table">{{template "expense_table" .Outputs.expense_table}}</div>
+    </div>
+
+    <div id="audit_feed">{{template "audit_feed" .Outputs.audit_feed}}</div>
+  </div>
+</div>
+{{end}}
