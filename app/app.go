@@ -425,12 +425,14 @@ func (a *App) VerifySession(r *http.Request) (string, error) {
 	return a.cfg.CookieCodec.Read(r)
 }
 
-// RotateSession issues a fresh session ID, migrates existing input state, binds
+// RotateSession issues a fresh session ID, migrates existing input state only
+// when the prior session is anonymous or owned by the same Principal.ID, binds
 // any authenticated Principal from r.Context(), deletes the old session, and
 // writes a newly signed cookie (defends against session fixation on login/role change).
 func (a *App) RotateSession(w http.ResponseWriter, r *http.Request) (string, error) {
 	ctx := r.Context()
 	oldSID, _ := a.cfg.CookieCodec.Read(r)
+	curPID := principalID(PrincipalFromContext(ctx))
 
 	vals := make(map[string]any, len(a.inputs))
 	for name, spec := range a.inputs {
@@ -438,8 +440,10 @@ func (a *App) RotateSession(w http.ResponseWriter, r *http.Request) (string, err
 	}
 	if oldSID != "" {
 		if oldSnap, err := a.cfg.SessionStore.Load(ctx, oldSID); err == nil && oldSnap != nil {
-			for k, v := range oldSnap.Values {
-				vals[k] = v
+			if oldSnap.PrincipalID == "" || oldSnap.PrincipalID == curPID {
+				for k, v := range oldSnap.Values {
+					vals[k] = v
+				}
 			}
 		}
 		_ = a.cfg.SessionStore.Delete(ctx, oldSID)
@@ -454,7 +458,7 @@ func (a *App) RotateSession(w http.ResponseWriter, r *http.Request) (string, err
 	}
 	snap := &session.Snapshot{
 		ID:          newID,
-		PrincipalID: principalID(PrincipalFromContext(ctx)),
+		PrincipalID: curPID,
 		Values:      vals,
 	}
 	if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {

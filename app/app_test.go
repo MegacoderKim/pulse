@@ -323,3 +323,97 @@ func TestValidationResponsesEscapeAttributesAndUseFixedUnknownContainer(t *testi
 		t.Fatalf("expected HTML-escaped single id attribute %s, got: %s", wantID, puncRec.Body.String())
 	}
 }
+
+func TestRotateSessionOwnershipAndAccountSwitch(t *testing.T) {
+	a, _ := newTestApp(t)
+	handler := a.Handler()
+
+	// Helper to set rate on a session cookie.
+	setRate := func(cookie *http.Cookie, principal *app.Principal, rateVal string) *http.Cookie {
+		req := httptest.NewRequest(http.MethodPost, "/_pulse/input/rate", strings.NewReader("rate="+rateVal))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		if principal != nil {
+			req = req.WithContext(app.WithPrincipal(req.Context(), principal))
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("setRate(%s) status=%d body=%s", rateVal, rec.Code, rec.Body.String())
+		}
+		if cs := rec.Result().Cookies(); len(cs) > 0 {
+			return cs[0]
+		}
+		return cookie
+	}
+
+	// Helper to render index and inspect Score.
+	readScore := func(cookie *http.Cookie, principal *app.Principal) string {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(cookie)
+		if principal != nil {
+			req = req.WithContext(app.WithPrincipal(req.Context(), principal))
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET / status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+
+	// Helper to call RotateSession with a target principal.
+	rotate := func(cookie *http.Cookie, nextPrincipal *app.Principal) *http.Cookie {
+		req := httptest.NewRequest(http.MethodPost, "/rotate", nil)
+		req.AddCookie(cookie)
+		if nextPrincipal != nil {
+			req = req.WithContext(app.WithPrincipal(req.Context(), nextPrincipal))
+		}
+		rec := httptest.NewRecorder()
+		if _, err := a.RotateSession(rec, req); err != nil {
+			t.Fatalf("RotateSession: %v", err)
+		}
+		cs := rec.Result().Cookies()
+		if len(cs) == 0 {
+			t.Fatalf("RotateSession did not issue a cookie")
+		}
+		return cs[0]
+	}
+
+	alice := &app.Principal{ID: "alice", Name: "Alice", Roles: []string{"operator"}}
+	bob := &app.Principal{ID: "bob", Name: "Bob", Roles: []string{"operator"}}
+
+	// 1. Anonymous sign-in: anonymous session inputs migrate to Alice.
+	initRec := httptest.NewRecorder()
+	handler.ServeHTTP(initRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	anonCookie := initRec.Result().Cookies()[0]
+	anonCookie = setRate(anonCookie, nil, "7.5")
+
+	aliceCookie := rotate(anonCookie, alice)
+	if body := readScore(aliceCookie, alice); !strings.Contains(body, "Score=75.0") {
+		t.Fatalf("anonymous->alice sign-in should migrate inputs (want Score=75.0), got: %s", body)
+	}
+
+	// 2. Same-account rotation: Alice updates input and rotates -> inputs preserved.
+	aliceCookie = setRate(aliceCookie, alice, "9")
+	aliceRotated := rotate(aliceCookie, alice)
+	if body := readScore(aliceRotated, alice); !strings.Contains(body, "Score=90.0") {
+		t.Fatalf("same-account rotation should preserve inputs (want Score=90.0), got: %s", body)
+	}
+
+	// 3. Account A -> Account B switch in shared browser: Bob MUST receive defaults (Score=20.0).
+	bobCookie := rotate(aliceRotated, bob)
+	if body := readScore(bobCookie, bob); !strings.Contains(body, "Score=20.0") {
+		t.Fatalf("account A->B switch leaked Alice's inputs into Bob! want Score=20.0, got: %s", body)
+	}
+
+	// 4. Authenticated -> Anonymous rotation MUST also reset to defaults (not carry Bob's inputs).
+	bobCookie = setRate(bobCookie, bob, "6")
+	anonAfterBob := rotate(bobCookie, nil)
+	if body := readScore(anonAfterBob, nil); !strings.Contains(body, "Score=20.0") {
+		t.Fatalf("authenticated->anonymous rotation leaked Bob's inputs! want Score=20.0, got: %s", body)
+	}
+}
