@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/cookiejar"
@@ -17,10 +18,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/auth/oidc"
+	"github.com/MegacoderKim/pulse/reactive"
+	"github.com/MegacoderKim/pulse/render"
 )
 
 type mockUser struct {
@@ -570,5 +574,139 @@ func TestParseGroupRoleMapAndValidation(t *testing.T) {
 		CookieSecret: []byte(strings.Repeat("x", 32)),
 	}); err == nil {
 		t.Fatalf("expected error rejecting non-HTTPS non-loopback issuer")
+	}
+}
+
+func TestOIDCAccountSwitchDoesNotCarryOverInputs(t *testing.T) {
+	idp := newMockOIDCIdP(t)
+	secret := []byte("0123456789abcdef0123456789abcdef")
+
+	renderer, err := render.NewTemplateRenderer(render.Config{
+		FS: fstest.MapFS{
+			"base.tmpl":              {Data: []byte(`{{define "base"}}{{template "content" .}}{{end}}`)},
+			"pages/index.tmpl":       {Data: []byte(`{{define "content"}}PRINCIPAL={{if .Principal}}{{.Principal.ID}}{{else}}anon{{end}}|NOTE={{index .Outputs "note_out"}}{{end}}`)},
+			"partials/outputs.tmpl":  {Data: []byte(`{{define "note_out"}}{{.}}{{end}}`)},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewTemplateRenderer: %v", err)
+	}
+
+	var provider *oidc.Provider
+	noteInput := app.StringInput("note", "Note", "default-note", nil)
+
+	a := app.New(app.Config{
+		Name:        "OIDCCarryoverTest",
+		Renderer:    renderer,
+		RequireAuth: false,
+		LoginPath:   "/auth/login",
+		Authenticator: func(r *http.Request) (*app.Principal, error) {
+			if provider == nil {
+				return nil, nil
+			}
+			return provider.Authenticator()(r)
+		},
+	})
+	defer a.Close()
+	a.RegisterInputs(noteInput)
+	a.OnSession(func(rt *app.Runtime) {
+		note := app.Bind(rt, noteInput)
+		rt.Output("note_out", "note_out", func(r *reactive.ReadCtx) (any, error) {
+			return note.Get(r), nil
+		}, app.WithInputDeps(noteInput))
+	})
+
+	appSrv := httptest.NewServer(nil)
+	defer appSrv.Close()
+
+	provider, err = oidc.New(oidc.Config{
+		Issuer:       idp.Issuer(),
+		ClientID:     "pulse-console",
+		ClientSecret: "test-client-secret",
+		RedirectURL:  appSrv.URL + "/auth/callback",
+		GroupRoleMap: map[string]string{"ops": "operator"},
+		CookieSecret: secret,
+	})
+	if err != nil {
+		t.Fatalf("oidc.New: %v", err)
+	}
+	provider.Mount(a)
+	appSrv.Config.Handler = a.Handler()
+
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Jar: jar}
+
+	getHome := func() string {
+		t.Helper()
+		resp, err := browser.Get(appSrv.URL + "/")
+		if err != nil {
+			t.Fatalf("GET /: %v", err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET / status=%d body=%s", resp.StatusCode, string(b))
+		}
+		return string(b)
+	}
+
+	setNote := func(val string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, appSrv.URL+"/_pulse/input/note", strings.NewReader(url.Values{"note": {val}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		resp, err := browser.Do(req)
+		if err != nil {
+			t.Fatalf("POST note: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			b, _ := io.ReadAll(resp.Body)
+			t.Fatalf("POST note status=%d body=%s", resp.StatusCode, string(b))
+		}
+	}
+
+	loginAs := func(user mockUser) {
+		t.Helper()
+		idp.mu.Lock()
+		idp.nextUser = user
+		idp.mu.Unlock()
+		resp, err := browser.Get(appSrv.URL + "/auth/login")
+		if err != nil {
+			t.Fatalf("GET /auth/login: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("login flow ended with status=%d", resp.StatusCode)
+		}
+	}
+
+	alice := mockUser{Sub: "sub-alice", Name: "Alice", Email: "alice@example.com", Groups: []string{"ops"}}
+	bob := mockUser{Sub: "sub-bob", Name: "Bob", Email: "bob@example.com", Groups: []string{"ops"}}
+
+	aliceID := idp.Issuer() + "|sub-alice"
+	bobID := idp.Issuer() + "|sub-bob"
+
+	// 1. Anonymous user sets input before sign-in -> Alice inherits it upon login.
+	if body := getHome(); !strings.Contains(body, "PRINCIPAL=anon|NOTE=default-note") {
+		t.Fatalf("unexpected initial anonymous view: %s", body)
+	}
+	setNote("anon-draft")
+	loginAs(alice)
+	if body := getHome(); !strings.Contains(body, "PRINCIPAL="+aliceID+"|NOTE=anon-draft") {
+		t.Fatalf("anonymous->Alice sign-in should migrate input, got: %s", body)
+	}
+
+	// 2. Same-account re-login (Alice -> Alice) preserves Alice's input.
+	setNote("alice-confidential")
+	loginAs(alice)
+	if body := getHome(); !strings.Contains(body, "PRINCIPAL="+aliceID+"|NOTE=alice-confidential") {
+		t.Fatalf("same-account OIDC rotation should preserve input, got: %s", body)
+	}
+
+	// 3. Shared browser switches directly from Alice to Bob -> Bob MUST receive defaults.
+	loginAs(bob)
+	if body := getHome(); !strings.Contains(body, "PRINCIPAL="+bobID+"|NOTE=default-note") {
+		t.Fatalf("OIDC account switch Alice->Bob leaked input! got: %s", body)
 	}
 }
