@@ -577,6 +577,18 @@ func (a *App) syncRuntimeFromSnapshot(ctx context.Context, rt *Runtime, snap *se
 	a.syncRuntimeFromSnapshotLocked(ctx, rt, snap)
 }
 
+// forceSyncRuntimeFromSnapshot unconditionally restores a Runtime's input
+// signals and version metadata to snap, discarding any uncommitted speculative
+// edits held in memory.
+func (a *App) forceSyncRuntimeFromSnapshot(ctx context.Context, rt *Runtime, snap *session.Snapshot) {
+	if rt == nil || snap == nil {
+		return
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	a.applySnapshotValuesLocked(ctx, rt, snap)
+}
+
 func (a *App) syncRuntimeFromSnapshotLocked(ctx context.Context, rt *Runtime, snap *session.Snapshot) {
 	if snap == nil {
 		return
@@ -588,7 +600,13 @@ func (a *App) syncRuntimeFromSnapshotLocked(ctx context.Context, rt *Runtime, sn
 	} else if !snap.UpdatedAt.IsZero() && rt.updatedAt.Equal(snap.UpdatedAt) {
 		return
 	}
+	a.applySnapshotValuesLocked(ctx, rt, snap)
+}
 
+func (a *App) applySnapshotValuesLocked(ctx context.Context, rt *Runtime, snap *session.Snapshot) {
+	if snap == nil {
+		return
+	}
 	_, _ = rt.Graph.Batch(ctx, func() error {
 		for _, name := range a.inputOrder {
 			spec := a.inputs[name]
@@ -924,6 +942,12 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 	for attempt := 0; attempt < maxCASRetries; attempt++ {
 		rt.mu.Lock()
 		baseVersion := rt.version
+		committedSnap := &session.Snapshot{
+			ID:        rt.SessionID,
+			Version:   rt.version,
+			UpdatedAt: rt.updatedAt,
+			Values:    rt.Values(),
+		}
 		var batchErr error
 		cs, batchErr = rt.Graph.Batch(ctx, func() error {
 			for name, val := range parsed {
@@ -938,6 +962,7 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 			return nil
 		})
 		if batchErr != nil {
+			a.applySnapshotValuesLocked(ctx, rt, committedSnap)
 			rt.mu.Unlock()
 			a.writeServerError(w, r, batchErr)
 			return
@@ -960,6 +985,7 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 			invalidatedOutputs = append(invalidatedOutputs, out.ID)
 			val, err := out.computed.GetContext(ctx)
 			if err != nil {
+				a.applySnapshotValuesLocked(ctx, rt, committedSnap)
 				rt.mu.Unlock()
 				a.writeServerError(w, r, fmt.Errorf("output %q: %w", out.ID, err))
 				return
@@ -967,6 +993,7 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 			if a.cfg.Renderer != nil {
 				frag, err := a.cfg.Renderer.RenderFragment(ctx, out.Template, val)
 				if err != nil {
+					a.applySnapshotValuesLocked(ctx, rt, committedSnap)
 					rt.mu.Unlock()
 					a.writeServerError(w, r, fmt.Errorf("render output %q: %w", out.ID, err))
 					return
@@ -983,15 +1010,27 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 		}
 		rt.mu.Unlock()
 
+		restoreCommitted := func() {
+			if latest, loadErr := a.cfg.SessionStore.Load(ctx, rt.SessionID); loadErr == nil && latest != nil {
+				a.forceSyncRuntimeFromSnapshot(ctx, rt, latest)
+				return
+			}
+			a.forceSyncRuntimeFromSnapshot(ctx, rt, committedSnap)
+		}
+
 		if !hasCAS {
 			if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
-				a.cfg.Logger.Warn("pulse: failed saving session snapshot", "session_id", rt.SessionID, "err", err)
-			} else {
-				rt.mu.Lock()
-				rt.version = snap.Version
-				rt.updatedAt = snap.UpdatedAt
-				rt.mu.Unlock()
+				restoreCommitted()
+				if a.cfg.Telemetry != nil {
+					a.cfg.Telemetry.RecordReactiveFlush(len(cs.ChangedSignals), len(invalidatedOutputs), time.Since(start), err)
+				}
+				a.writeServerError(w, r, fmt.Errorf("persist session snapshot: %w", err))
+				return
 			}
+			rt.mu.Lock()
+			rt.version = snap.Version
+			rt.updatedAt = snap.UpdatedAt
+			rt.mu.Unlock()
 			break
 		}
 
@@ -1003,23 +1042,36 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 			rt.mu.Unlock()
 			break
 		}
-		if !errors.Is(saveErr, session.ErrVersionConflict) || attempt == maxCASRetries-1 {
-			// Fallback to unconditional Save on exhausted CAS retries (last-commit-wins).
-			if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
-				a.cfg.Logger.Warn("pulse: failed saving session snapshot", "session_id", rt.SessionID, "err", err)
-			} else {
-				rt.mu.Lock()
-				rt.version = snap.Version
-				rt.updatedAt = snap.UpdatedAt
-				rt.mu.Unlock()
+		if !errors.Is(saveErr, session.ErrVersionConflict) {
+			restoreCommitted()
+			if a.cfg.Telemetry != nil {
+				a.cfg.Telemetry.RecordReactiveFlush(len(cs.ChangedSignals), len(invalidatedOutputs), time.Since(start), saveErr)
 			}
-			break
+			a.writeServerError(w, r, fmt.Errorf("persist session snapshot: %w", saveErr))
+			return
 		}
 
-		// Optimistic CAS conflict: reload latest snapshot committed by another replica,
-		// merge this request's parsed inputs cleanly onto the latest state, and retry!
-		if latest, loadErr := a.cfg.SessionStore.Load(ctx, rt.SessionID); loadErr == nil && latest != nil {
-			a.syncRuntimeFromSnapshot(ctx, rt, latest)
+		// Optimistic CAS conflict: reload latest committed snapshot so we either merge
+		// onto it for the next retry or leave memory synchronized with committed state.
+		latest, loadErr := a.cfg.SessionStore.Load(ctx, rt.SessionID)
+		if loadErr != nil || latest == nil {
+			restoreCommitted()
+			if loadErr == nil {
+				loadErr = session.ErrNotFound
+			}
+			if a.cfg.Telemetry != nil {
+				a.cfg.Telemetry.RecordReactiveFlush(len(cs.ChangedSignals), len(invalidatedOutputs), time.Since(start), loadErr)
+			}
+			a.writeServerError(w, r, fmt.Errorf("reload session snapshot after conflict: %w", loadErr))
+			return
+		}
+		a.forceSyncRuntimeFromSnapshot(ctx, rt, latest)
+		if attempt == maxCASRetries-1 {
+			if a.cfg.Telemetry != nil {
+				a.cfg.Telemetry.RecordReactiveFlush(len(cs.ChangedSignals), len(invalidatedOutputs), time.Since(start), saveErr)
+			}
+			a.writeConflictError(w, r, "Session changed concurrently; please retry.")
+			return
 		}
 	}
 
@@ -1128,6 +1180,13 @@ func (a *App) writeServerError(w http.ResponseWriter, r *http.Request, err error
 	}
 	body := fmt.Sprintf(`<div id="pulse-global-error" hx-swap-oob="innerHTML"><div class="notification is-danger is-light">%s</div></div>`, html.EscapeString(msg))
 	htmx.WriteHTML(w, http.StatusInternalServerError, []byte(body))
+}
+
+func (a *App) writeConflictError(w http.ResponseWriter, r *http.Request, msg string) {
+	reqID := RequestIDFromContext(r.Context())
+	a.cfg.Logger.Warn("pulse: session version conflict", "request_id", reqID, "path", r.URL.Path, "msg", msg)
+	body := fmt.Sprintf(`<div id="pulse-global-error" hx-swap-oob="innerHTML"><div class="notification is-warning is-light">%s</div></div>`, html.EscapeString(msg))
+	htmx.WriteHTML(w, http.StatusConflict, []byte(body))
 }
 
 func (a *App) renderInputError(inputName, message string) []byte {
