@@ -29,8 +29,10 @@ Interactive dashboards need reactive sliders and charts — but real line-of-bus
 
 ## See It in Action
 
-Explore the [Examples Gallery](../examples/gallery.md) or launch all 6 interactive applications locally with one command:
+Explore the [Examples Gallery](../examples/gallery.md) or launch all 24 interactive showcase apps in one binary:
 
 ```bash
+make gallery
+# Or launch the classic 6 examples on separate loopback ports (127.0.0.1:8080-8085):
 make examples
 ```

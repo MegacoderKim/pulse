@@ -9,7 +9,8 @@ Pulse includes a **zero-dependency Go standard library OpenID Connect provider**
 - **Canonical issuer + subject identity:** Authenticated principals receive `Principal.ID = "<issuer>|<sub>"` (`oidc.CanonicalSubject`), preventing cross-issuer subject collisions.
 - **Explicit group allowlist (`GroupRoleMap`):** Only verified IdP groups present in `GroupRoleMap` are mapped to Pulse roles (`viewer`, `operator`, `admin`). Unmapped groups are ignored, and users with no mapped roles receive `403 Forbidden`.
 - **Protected app, reactive endpoints, and event streams:** Enabling OIDC sets `app.Config.RequireAuth = true` and `LoginPath = "/auth/login"`, redirecting unauthenticated browser `GET /` visits to sign-in while rejecting unauthenticated `/_pulse/input/*`, `/_pulse/action/*`, `/_pulse/manifest`, `/metrics`, and `/events` (SSE) requests with HTTP `401 Unauthorized` (plus `HX-Redirect` for HTMX callers).
-- **Immediate logout revocation (single & multi-replica):** `POST /auth/logout` (protected by Go stdlib `CrossOriginProtection`) revokes the server-side auth session, clears auth and reactive cookies, and immediately rejects any replayed cookie. Pass a shared `oidc.Config.SessionStore` (such as a shared `session.FileStore`, Redis, or PostgreSQL `session.Store`) alongside the shared `CookieSecret` so login sessions, TTL expiry, and logout revocations take effect immediately across every replica. Omitting `SessionStore` stores OIDC sessions in process memory and is intended for single-replica deployments only.
+- **Immediate logout revocation (single & multi-replica):** `POST /auth/logout` (protected by Go stdlib `CrossOriginProtection`) revokes the server-side auth session, clears auth and reactive cookies, and immediately rejects any replayed cookie. Pass a shared `oidc.Config.SessionStore` (such as a shared `session.FileStore`, Redis, or PostgreSQL `session.Store`) alongside the shared `CookieSecret` so login sessions, TTL expiry, and logout revocations take effect immediately across every replica (failing closed on store errors). Omitting `SessionStore` stores OIDC sessions in process memory and is intended for single-replica deployments only.
+- **Account-switch isolation & prior-cookie revocation:** Completing `/auth/callback` revokes any prior browser OIDC session cookie before issuing the new one, and `App.RotateSession` preserves reactive inputs only for anonymous→authenticated sign-in or same-`Principal.ID` rotation—resetting inputs to defaults on cross-account switches (User A → User B) or authenticated→anonymous rotation.
 - **Demo switcher disabled in production:** When `OIDC` (or any real `Authenticator`) is configured, the Incident Console strictly disables the demo role switcher and refuses to mount `/demo-role`.
 
 ---
@@ -48,6 +49,7 @@ oidcProvider, err := oidc.New(oidc.Config{
         "eng-viewers": "viewer",
     },
     CookieSecret: []byte(os.Getenv("PULSE_COOKIE_SECRET")),
+    SessionStore: sessStore, // optional shared session.Store for multi-replica TTL & logout revocation
 })
 if err != nil {
     log.Fatal(err)

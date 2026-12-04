@@ -44,7 +44,7 @@ Before pushing, run the exact checks that GitHub Actions enforces on your PR:
 go vet ./...
 go test -race -timeout=60s -count=1 ./...
 
-# 2. Verify CLI & all 6 examples compile cleanly
+# 2. Verify CLI, Gallery Hub & all 24 examples compile cleanly
 go build ./cmd/pulse ./examples/...
 
 # 3. Verify MkDocs documentation builds with zero warnings (if you touched docs/)
@@ -54,8 +54,10 @@ mkdocs build --strict
 If you modified an example UI, templates, CSS/JS assets, or CSP headers, also verify interactively:
 
 ```bash
+make gallery
+# Opens all 24 showcase examples in one hub on http://localhost:8090
+# Or run the classic 6 examples on loopback ports 127.0.0.1:8080 through :8085:
 make examples
-# Opens all 6 examples locally on http://localhost:8080 through :8085
 ```
 
 ### 3. Commit with clear messages
@@ -84,14 +86,16 @@ Fill out the [PR template](.github/PULL_REQUEST_TEMPLATE.md) clearly explaining 
 
 ### 5. Pass all required checks & keep branch up to date
 
-The `Protect main` ruleset enforces **strict status checks** (your branch must be up to date with `main`) and requires all **4 GitHub Actions checks** to pass before merging:
+The `Protect main` ruleset enforces **strict status checks** (your branch must be up to date with `main`) and requires **4 GitHub Actions checks** to pass before merging; CI also runs **2 additional integration & E2E jobs** on every pull request:
 
-| Required Check | Workflow | What It Verifies |
-|---|---|---|
-| `Go Test, Race & Cross-Build` | `.github/workflows/ci.yml` | `go vet`, `go test -race -cover ./...`, reactive benchmark smoke, Linux & macOS cross-builds |
-| `MkDocs Strict Build` | `.github/workflows/ci.yml` | `mkdocs build --strict` catches broken links, nav errors, or invalid Markdown |
-| `Go Vulnerability Check (govulncheck)` | `.github/workflows/security.yml` | Scans stdlib and packages for reachable Go CVEs |
-| `Static Security Analysis (gosec)` | `.github/workflows/security.yml` | Static security analysis across all core Pulse packages |
+| Check Name | Workflow | Ruleset Required | What It Verifies |
+|---|---|---|---|
+| `Go Test, Race & Cross-Build` | `.github/workflows/ci.yml` | Yes | `go vet`, `go test -race -cover ./...`, reactive benchmark smoke, CLI/Gallery/all 24 examples + Linux/macOS cross-builds, `pulse new` & single-VM Docker smoke |
+| `MkDocs Strict Build` | `.github/workflows/ci.yml` | Yes | `mkdocs build --strict` catches broken links, nav errors, or invalid Markdown |
+| `Go Vulnerability Check (govulncheck)` | `.github/workflows/security.yml` | Yes | Scans stdlib and packages for reachable Go CVEs |
+| `Static Security Analysis (gosec)` | `.github/workflows/security.yml` | Yes | Static security analysis across all core Pulse packages |
+| `PostgreSQL Persistence Integration` | `.github/workflows/ci.yml` | CI PR job | Real PostgreSQL 17 integration suite, loopback Compose & startup secret enforcement, external module consumer build |
+| `Keycloak SAML Broker Compose E2E` | `.github/workflows/ci.yml` | CI PR job | Live Keycloak 26 + PostgreSQL + Incident Console SAML→OIDC discovery, provisioning, RBAC & logout revocation |
 
 If `main` moves ahead while your PR is open, update your branch cleanly:
 
@@ -105,7 +109,7 @@ git push --force-with-lease
 
 ### 6. Merge & clean up
 
-Once all 4 required checks are green and review feedback is addressed, merge the PR via GitHub (prefer **Squash and merge** for multi-commit feature branches) and delete the merged branch.
+Once all CI & security checks are green and review feedback is addressed, merge the PR via GitHub (prefer **Squash and merge** for multi-commit feature branches) and delete the merged branch.
 
 ---
 

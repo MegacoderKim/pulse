@@ -35,5 +35,5 @@ flowchart LR
 - [Why Pulse?](getting-started/why-pulse.md) — how Pulse replaces split SPA + API complexity with single-binary reactive Go.
 - [Quick Start](getting-started/quickstart.md) — run the flagship dashboard or scaffold your own app in under 5 minutes.
 - [Internal Tools & Capabilities](getting-started/building-internal-tools.md) — RBAC actions, SSE background tasks, namespaced modules, and durable sessions.
-- [Examples Gallery](examples/gallery.md) — launch all 6 runnable apps locally with one command.
+- [Examples Gallery](examples/gallery.md) — browse all 24 runnable apps in one binary (`make gallery`) or launch standalone examples locally.
 - [Architecture & ADR-001](architecture/overview.md) — explore the hexagonal boundaries and reactive kernel design.

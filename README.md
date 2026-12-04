@@ -65,6 +65,7 @@ Click **Ack** on **`INC-101`** (`POST /_pulse/action/ack_incident`):
 
 - **PostgreSQL persistence (transactional incidents + audit log):** [docs/guide/postgres-persistence.md](docs/guide/postgres-persistence.md) (`adapters/postgres`)
 - **Company OIDC login & explicit role mapping (`viewer` / `operator` / `admin`):** [docs/guide/oidc-auth.md](docs/guide/oidc-auth.md) (`auth/oidc`)
+- **Enterprise SAML 2.0 brokering via Keycloak:** [docs/guide/saml-keycloak.md](docs/guide/saml-keycloak.md) (`deploy/keycloak`)
 - **Single-VM HTTPS deployment (Hetzner + Docker Compose + Caddy):** [docs/guide/docker-deployment.md](docs/guide/docker-deployment.md)
 
 ---
@@ -152,7 +153,7 @@ See the full [Examples Gallery](docs/examples/gallery.md) for standalone command
 ## Testing & Benchmarks
 
 ```bash
-make test    # go test -race -timeout=30s -cover ./...
+make test    # go test -race -timeout=60s -cover ./...
 make bench   # BenchmarkDiamondRecompute-8 (~2.6 µs/op on Apple M3)
 make docs    # mkdocs serve (http://127.0.0.1:8000)
 ```
@@ -161,7 +162,7 @@ make docs    # mkdocs serve (http://127.0.0.1:8000)
 
 ## Contributing
 
-All changes to `main` go through a focused Pull Request (one change per PR) verified by CI (`go test -race`, `mkdocs build --strict`, `govulncheck`, and `gosec`). See [CONTRIBUTING.md](CONTRIBUTING.md) for the full branch & PR workflow.
+All changes to `main` go through a focused Pull Request (one change per PR) verified by CI (`go test -race`, `mkdocs build --strict`, `PostgreSQL Persistence Integration`, `Keycloak SAML Broker Compose E2E`, `govulncheck`, and `gosec`). See [CONTRIBUTING.md](CONTRIBUTING.md) for the full branch & PR workflow.
 
 ---
 
