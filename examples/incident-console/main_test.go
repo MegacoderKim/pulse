@@ -480,3 +480,19 @@ func TestCrossSessionAuthenticatedRefreshKeepsFilterRetriesAndSurvivesRestart(t 
 		}
 	}
 }
+
+func TestDemoConsoleLoopbackBindingGuard(t *testing.T) {
+	for _, okAddr := range []string{"127.0.0.1:8083", "localhost:8083", "[::1]:8083"} {
+		if err := validateDemoListenAddr(okAddr, false); err != nil {
+			t.Fatalf("expected loopback addr %q to be allowed, got %v", okAddr, err)
+		}
+	}
+	for _, badAddr := range []string{":8083", "0.0.0.0:8083", "192.168.1.10:8083"} {
+		if err := validateDemoListenAddr(badAddr, false); err == nil {
+			t.Fatalf("expected non-loopback demo addr %q to be rejected by default", badAddr)
+		}
+		if err := validateDemoListenAddr(badAddr, true); err != nil {
+			t.Fatalf("expected explicit opt-in to allow %q, got %v", badAddr, err)
+		}
+	}
+}

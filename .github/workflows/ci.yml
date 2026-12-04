@@ -264,23 +264,47 @@ jobs:
       - name: Verify Docker Compose Profiles & Startup Secret Enforcement
         run: |
           set -euo pipefail
-          # 1. Default profile MUST resolve cleanly with PULSE_COOKIE_SECRET unset!
-          env -u PULSE_COOKIE_SECRET docker compose config --quiet
-          DEFAULT_SVCS="$(env -u PULSE_COOKIE_SECRET docker compose config --services)"
+          # 1. Default profile MUST resolve cleanly with PULSE_COOKIE_SECRET unset
+          #    and bind the demo-role incident-console strictly to host loopback!
+          env -u PULSE_COOKIE_SECRET -u PULSE_DEMO_BIND_HOST docker compose config --quiet
+          DEFAULT_SVCS="$(env -u PULSE_COOKIE_SECRET -u PULSE_DEMO_BIND_HOST docker compose config --services)"
           echo "$DEFAULT_SVCS" | grep -qx 'incident-console'
           if echo "$DEFAULT_SVCS" | grep -qx 'incident-console-pg'; then
             echo "ERROR: incident-console-pg should not be enabled in default profile"
             exit 1
           fi
+          env -u PULSE_COOKIE_SECRET -u PULSE_DEMO_BIND_HOST docker compose config --format json | python3 -c '
+          import json, sys
+          cfg = json.load(sys.stdin)
+          ports = cfg["services"]["incident-console"]["ports"]
+          assert any(str(p.get("published")) == "8083" and p.get("host_ip") == "127.0.0.1" for p in ports), f"default incident-console must bind 127.0.0.1:8083, got {ports}"
+          '
 
-          # 2. PostgreSQL profile MUST resolve cleanly when PULSE_COOKIE_SECRET is provided!
+          # 2. PostgreSQL profile MUST resolve cleanly when PULSE_COOKIE_SECRET is provided
+          #    and bind BOTH incident-console and incident-console-pg strictly to loopback by default!
           PG_SECRET="$(openssl rand -hex 32)"
-          PG_SVCS="$(PULSE_COOKIE_SECRET="$PG_SECRET" docker compose --profile postgres config --services)"
-          PULSE_COOKIE_SECRET="$PG_SECRET" docker compose --profile postgres config --quiet
+          PG_SVCS="$(PULSE_COOKIE_SECRET="$PG_SECRET" env -u PULSE_DEMO_BIND_HOST docker compose --profile postgres config --services)"
+          PULSE_COOKIE_SECRET="$PG_SECRET" env -u PULSE_DEMO_BIND_HOST docker compose --profile postgres config --quiet
           echo "$PG_SVCS" | grep -qx 'postgres'
           echo "$PG_SVCS" | grep -qx 'incident-console-pg'
+          PULSE_COOKIE_SECRET="$PG_SECRET" env -u PULSE_DEMO_BIND_HOST docker compose --profile postgres config --format json | python3 -c '
+          import json, sys
+          cfg = json.load(sys.stdin)
+          ic_ports = cfg["services"]["incident-console"]["ports"]
+          pg_ports = cfg["services"]["incident-console-pg"]["ports"]
+          assert any(str(p.get("published")) == "8083" and p.get("host_ip") == "127.0.0.1" for p in ic_ports), f"postgres profile incident-console must bind 127.0.0.1:8083, got {ic_ports}"
+          assert any(str(p.get("published")) == "8086" and p.get("host_ip") == "127.0.0.1" for p in pg_ports), f"postgres profile incident-console-pg must bind 127.0.0.1:8086, got {pg_ports}"
+          '
 
-          # 3. Starting the PostgreSQL service binary with PULSE_COOKIE_SECRET unset/empty MUST fail fast!
+          # 3. External demo binding remains an explicit opt-in via PULSE_DEMO_BIND_HOST.
+          PULSE_DEMO_BIND_HOST=0.0.0.0 env -u PULSE_COOKIE_SECRET docker compose config --format json | python3 -c '
+          import json, sys
+          cfg = json.load(sys.stdin)
+          ports = cfg["services"]["incident-console"]["ports"]
+          assert any(str(p.get("published")) == "8083" and p.get("host_ip") == "0.0.0.0" for p in ports), f"explicit PULSE_DEMO_BIND_HOST=0.0.0.0 failed: {ports}"
+          '
+
+          # 4. Starting the PostgreSQL service binary with PULSE_COOKIE_SECRET unset/empty MUST fail fast!
           if env -u PULSE_COOKIE_SECRET DATABASE_URL="postgres://pulse:pulse-test-password@127.0.0.1:5432/pulse?sslmode=disable" PULSE_ALLOW_DEMO_AUTH=1 /tmp/pulse-incident-console-pg --addr 127.0.0.1:18086; then
             echo "ERROR: incident-console-pg unexpectedly started with unset PULSE_COOKIE_SECRET"
             exit 1
