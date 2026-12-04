@@ -1,13 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,6 +249,54 @@ func TestRunInspectFormatsAndErrors(t *testing.T) {
 	defer badJSON.Close()
 	if err := runInspect([]string{"--url", badJSON.URL}); err == nil {
 		t.Fatalf("expected error on invalid manifest JSON")
+	}
+}
+
+func TestRunInspectTriggersZeroDatabaseAndHTTPQueries(t *testing.T) {
+	var dbQueries atomic.Int64
+	var httpCalls atomic.Int64
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpCalls.Add(1)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer upstream.Close()
+
+	inSev := app.SelectInput("severity", "Severity", "all", []string{"all", "SEV-1"})
+	a := app.New(app.Config{
+		Name:           "InspectZeroIO",
+		EnableManifest: true,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	defer a.Close()
+
+	a.RegisterInputs(inSev)
+	a.OnSession(func(rt *app.Runtime) {
+		sev := app.Bind(rt, inSev)
+		rt.Output("incidents", "tbl", func(r *reactive.ReadCtx) (any, error) {
+			dbQueries.Add(1)
+			req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
+			if resp, err := upstream.Client().Do(req); err == nil {
+				_ = resp.Body.Close()
+			}
+			return sev.Get(r), nil
+		}, app.WithInputDeps(inSev))
+	})
+
+	appSrv := httptest.NewServer(a.Handler())
+	defer appSrv.Close()
+
+	for _, format := range []string{"text", "json", "mermaid"} {
+		if err := runInspect([]string{"--url", appSrv.URL, "--format", format}); err != nil {
+			t.Fatalf("runInspect(%s) failed: %v", format, err)
+		}
+	}
+
+	if dbQueries.Load() != 0 {
+		t.Fatalf("pulse inspect executed %d database queries, want 0", dbQueries.Load())
+	}
+	if httpCalls.Load() != 0 {
+		t.Fatalf("pulse inspect executed %d upstream HTTP requests, want 0", httpCalls.Load())
 	}
 }
 

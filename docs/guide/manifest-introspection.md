@@ -2,7 +2,40 @@
 
 > *Pulse applications should be legible to both Go developers and AI agents.*
 
-Every Pulse application can expose a machine-readable `AppManifest`—derived automatically from live Go declarations and a primed dry-run `Runtime`, with zero duplicate schema files to maintain.
+Every Pulse application can expose a machine-readable `AppManifest`—derived automatically from live Go declarations without running database queries or network calls, and with zero duplicate schema files to maintain.
+
+## Keeping Database & Network I/O Outside Inspection
+
+By default, `App.Manifest(ctx)`, `GET /_pulse/manifest`, and `pulse inspect` **never execute output callbacks**. Inspecting a connected dashboard backed by PostgreSQL or an upstream HTTP API triggers **zero database queries and zero outbound HTTP requests**.
+
+To expose full input-to-output dependency lineage even before the first user visits the app, declare static dependencies when wiring your outputs or intermediate `Computed` nodes:
+
+```go
+a.OnSession(func(rt *app.Runtime) {
+    sev := app.Bind(rt, InputSeverity)
+
+    // Static dependency declaration: pulse inspect sees severity -> out:incident_table
+    // without ever executing store.List(r, ...).
+    rt.Output("incident_table", "incident_table", func(r *reactive.ReadCtx) (any, error) {
+        return store.List(r, sev.Get(r))
+    }, app.WithInputDeps(InputSeverity))
+})
+```
+
+For multi-hop graphs with intermediate `reactive.Computed` nodes, link static edges explicitly with `rt.Graph.Link` and `app.WithDeps`:
+
+```go
+remoteModel := reactive.NewComputed(rt.Graph, "remote_query", func(r *reactive.ReadCtx) (Result, error) {
+    return client.Fetch(r, region.Get(r))
+})
+rt.Graph.Link("region", "remote_query")
+rt.Output("remote_table", "remote_table", func(r *reactive.ReadCtx) (any, error) {
+    return remoteModel.Get(r)
+}, app.WithDeps("remote_query"))
+```
+
+- **Live session edge reuse:** Once real user sessions have evaluated the graph, `App.Manifest` also merges observed dynamic edges from the active session graph read-only—still with zero extra I/O.
+- **Pure in-memory opt-in:** Side-effect-free calculators can opt into dry-run evaluation with `Config.ManifestEvaluateOutputs: true` or per-output `app.WithPureManifestEval()`. Even when enabled, connectors can guard any I/O using `if app.IsInspecting(r) { return emptyState, nil }`.
 
 ## What `AppManifest` Contains
 

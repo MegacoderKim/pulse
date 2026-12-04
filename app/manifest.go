@@ -49,17 +49,53 @@ type RouteManifest struct {
 	Description string `json:"description"`
 }
 
-// Manifest constructs a complete AppManifest by priming a fresh dry-run
-// Runtime with default values so every reactive dependency edge is discovered.
+const inspectingKey ctxKey = "pulse_inspecting"
+
+func withInspecting(ctx context.Context) context.Context {
+	return context.WithValue(ctx, inspectingKey, true)
+}
+
+// IsInspecting reports whether ctx belongs to a manifest inspection pass rather
+// than a live user request. Connectors and computed helpers can check this to
+// ensure database or network I/O never executes during manifest discovery even
+// when Config.ManifestEvaluateOutputs is enabled.
+func IsInspecting(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(inspectingKey).(bool)
+	return v
+}
+
+// Manifest constructs a complete AppManifest from the app's registered inputs,
+// outputs, actions, routes, static dependency links (WithDeps / WithInputDeps /
+// Graph.Link), and any already-observed edges from active session runtimes.
+//
+// By default Manifest never evaluates output callbacks, ensuring database
+// queries and network calls do not execute during `/_pulse/manifest` or
+// `pulse inspect`. Pure in-memory apps may opt into dry-run evaluation via
+// Config.ManifestEvaluateOutputs or per-output WithPureManifestEval().
 func (a *App) Manifest(ctx context.Context) AppManifest {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
 	rt := a.newRuntime(nil)
-	// Evaluate every output once so dynamic ReadCtx edges are recorded.
+
+	// Merge any dependency edges already observed on active live runtimes
+	// (read-only snapshot — zero callback evaluations, zero DB or HTTP I/O).
+	if liveSnap, ok := a.latestLiveGraphSnapshot(); ok {
+		for _, edge := range liveSnap.Edges {
+			rt.Graph.Link(edge.From, edge.To)
+		}
+	}
+
+	// Only evaluate outputs explicitly marked safe for dry-run inspection.
+	inspectCtx := withInspecting(ctx)
 	for _, out := range rt.orderedOutputs() {
-		_, _ = out.computed.GetContext(ctx)
+		if a.cfg.ManifestEvaluateOutputs || out.evalOnManifest {
+			_, _ = out.computed.GetContext(inspectCtx)
+		}
 	}
 
 	graphSnap := rt.Graph.Inspect()
@@ -142,4 +178,44 @@ func (a *App) Manifest(ctx context.Context) AppManifest {
 		Graph:       graphSnap,
 		Mermaid:     rt.Graph.Mermaid(),
 	}
+}
+
+// latestLiveGraphSnapshot returns a read-only GraphSnapshot from the most
+// recently active cached session runtime that already has observed edges.
+func (a *App) latestLiveGraphSnapshot() (reactive.GraphSnapshot, bool) {
+	a.rtMu.RLock()
+	var bestRT *Runtime
+	for _, entry := range a.runtimes {
+		if entry == nil || entry.rt == nil {
+			continue
+		}
+		if bestRT == nil {
+			bestRT = entry.rt
+		}
+	}
+	// Prefer the most recently used cached runtime when multiple exist.
+	if len(a.runtimes) > 1 {
+		var bestEntry *cachedRuntime
+		for _, entry := range a.runtimes {
+			if entry == nil || entry.rt == nil {
+				continue
+			}
+			if bestEntry == nil || entry.lastUsed.After(bestEntry.lastUsed) {
+				bestEntry = entry
+			}
+		}
+		if bestEntry != nil {
+			bestRT = bestEntry.rt
+		}
+	}
+	a.rtMu.RUnlock()
+
+	if bestRT == nil {
+		return reactive.GraphSnapshot{}, false
+	}
+	snap := bestRT.Graph.Inspect()
+	if len(snap.Edges) == 0 {
+		return reactive.GraphSnapshot{}, false
+	}
+	return snap, true
 }

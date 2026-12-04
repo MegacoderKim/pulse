@@ -98,7 +98,7 @@ func (m *RegionSLAModule) Mount(a *app.App) error {
 				"Target":   fmt.Sprintf("%.2f%%", pct),
 				"Downtime": fmt.Sprintf("%.1f min / 30d", allowedDowntimeMin),
 			}, nil
-		})
+		}, app.WithInputDeps(targetInput))
 	})
 	return nil
 }
@@ -117,7 +117,7 @@ func (m *IncidentModule) Mount(a *app.App) error {
 		sev := app.Bind(rt, InputSeverity)
 		rt.Output("incident_table", "incident_table", func(r *reactive.ReadCtx) (any, error) {
 			return m.store.List(sev.Get(r)), nil
-		})
+		}, app.WithInputDeps(InputSeverity))
 		rt.Output("audit_feed", "audit_feed", func(r *reactive.ReadCtx) (any, error) {
 			return a.Bus().History(8), nil
 		})

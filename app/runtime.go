@@ -53,12 +53,50 @@ func WithSwapStrategy(strategy string) OutputOption {
 	}
 }
 
+// WithDeps statically declares upstream reactive node IDs (input names or
+// computed node IDs) that this output depends on. Static declarations let
+// App.Manifest and `pulse inspect` expose dependency lineage without executing
+// output callbacks or triggering database/network I/O.
+func WithDeps(sourceIDs ...string) OutputOption {
+	return func(o *outputBinding) {
+		for _, id := range sourceIDs {
+			if id != "" {
+				o.staticDeps = append(o.staticDeps, id)
+			}
+		}
+	}
+}
+
+// WithInputDeps statically declares typed InputSpec dependencies for this
+// output so App.Manifest and `pulse inspect` report them without evaluating
+// output callbacks.
+func WithInputDeps(specs ...InputSpec) OutputOption {
+	return func(o *outputBinding) {
+		for _, spec := range specs {
+			if spec != nil && spec.Name() != "" {
+				o.staticDeps = append(o.staticDeps, spec.Name())
+			}
+		}
+	}
+}
+
+// WithPureManifestEval marks an output callback as side-effect-free (no DB or
+// network I/O) so App.Manifest may dry-run it to discover dynamic edges even
+// when Config.ManifestEvaluateOutputs is false.
+func WithPureManifestEval() OutputOption {
+	return func(o *outputBinding) {
+		o.evalOnManifest = true
+	}
+}
+
 type outputBinding struct {
-	ID       string
-	TargetID string
-	Template string
-	Swap     string
-	computed *reactive.Computed[any]
+	ID             string
+	TargetID       string
+	Template       string
+	Swap           string
+	staticDeps     []string
+	evalOnManifest bool
+	computed       *reactive.Computed[any]
 }
 
 func (o *outputBinding) nodeID() string {
@@ -120,6 +158,9 @@ func (rt *Runtime) Output(id, templateName string, fn func(r *reactive.ReadCtx) 
 		opt(b)
 	}
 	b.computed = reactive.NewComputed(rt.Graph, b.nodeID(), fn)
+	for _, depID := range b.staticDeps {
+		rt.Graph.Link(depID, b.nodeID())
+	}
 	if _, exists := rt.outputs[id]; !exists {
 		rt.outputOrder = append(rt.outputOrder, id)
 	}

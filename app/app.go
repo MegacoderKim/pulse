@@ -49,9 +49,10 @@ type Config struct {
 	MaxActiveRuntimes int
 	RuntimeIdleTTL    time.Duration
 	Logger            *slog.Logger
-	DevMode           bool
-	EnableManifest    bool
-	BookmarkURL       bool
+	DevMode                 bool
+	EnableManifest          bool
+	ManifestEvaluateOutputs bool
+	BookmarkURL             bool
 	ShutdownTimeout   time.Duration
 	RequestTimeout    time.Duration
 }
