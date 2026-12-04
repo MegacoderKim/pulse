@@ -10,8 +10,27 @@ import (
 	"html"
 	"html/template"
 	"math"
+	"regexp"
 	"strings"
 )
+
+var (
+	svgHexColorRe  = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
+	svgFuncColorRe = regexp.MustCompile(`^(?i)(?:rgb|rgba|hsl|hsla)\(\s*[0-9.]+%?(?:\s*[,\s]\s*[0-9.]+%?){2}(?:\s*[,/]\s*[0-9.]+%?)?\s*\)$`)
+	svgNameColorRe = regexp.MustCompile(`^[a-zA-Z]{3,24}$`)
+	svgVarColorRe  = regexp.MustCompile(`^var\(--[a-zA-Z0-9_-]{1,64}\)$`)
+)
+
+func sanitizeSVGColor(raw, fallback string) string {
+	c := strings.TrimSpace(raw)
+	if c == "" {
+		return fallback
+	}
+	if svgHexColorRe.MatchString(c) || svgFuncColorRe.MatchString(c) || svgNameColorRe.MatchString(c) || svgVarColorRe.MatchString(c) {
+		return c
+	}
+	return fallback
+}
 
 // Candle represents one OHLCV bar for Candlestick charts.
 type Candle struct {
@@ -665,14 +684,11 @@ func Donut(slices []DonutSlice, centerLabel, centerValue string) template.HTML {
 		if s.Value <= 0 {
 			continue
 		}
-		col := s.Color
-		if col == "" {
-			col = defaultCols[i%len(defaultCols)]
-		}
+		col := sanitizeSVGColor(s.Color, defaultCols[i%len(defaultCols)])
 		frac := s.Value / total
 		segLen := frac * circ
 		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="%.1f" fill="none" stroke="%s" stroke-width="%.1f" stroke-dasharray="%.2f %.2f" stroke-dashoffset="%.2f" transform="rotate(-90 %.1f %.1f)"><title>%s: %.1f%%</title></circle>`,
-			cx, cy, r, col, stroke, segLen, circ-segLen, -offset, cx, cy, html.EscapeString(s.Label), frac*100)
+			cx, cy, r, html.EscapeString(col), stroke, segLen, circ-segLen, -offset, cx, cy, html.EscapeString(s.Label), frac*100)
 		offset += segLen
 	}
 
@@ -685,13 +701,10 @@ func Donut(slices []DonutSlice, centerLabel, centerValue string) template.HTML {
 		if s.Value <= 0 {
 			continue
 		}
-		col := s.Color
-		if col == "" {
-			col = defaultCols[i%len(defaultCols)]
-		}
+		col := sanitizeSVGColor(s.Color, defaultCols[i%len(defaultCols)])
 		ly := 46.0 + float64(i)*30.0
 		pct := (s.Value / total) * 100.0
-		fmt.Fprintf(&b, `<rect x="225" y="%.1f" width="12" height="12" rx="3" fill="%s"/>`, ly-10, col)
+		fmt.Fprintf(&b, `<rect x="225" y="%.1f" width="12" height="12" rx="3" fill="%s"/>`, ly-10, html.EscapeString(col))
 		fmt.Fprintf(&b, `<text class="pulse-svg-label" x="245" y="%.1f" font-size="12" font-weight="600">%s</text>`, ly, html.EscapeString(s.Label))
 		fmt.Fprintf(&b, `<text class="pulse-svg-axis" x="424" y="%.1f" text-anchor="end" font-size="11.5">%.1f%%</text>`, ly, pct)
 	}

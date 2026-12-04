@@ -79,3 +79,49 @@ func TestAllSixComplexSVGCharts(t *testing.T) {
 		t.Fatalf("unexpected Donut SVG:\n%s", dSVG)
 	}
 }
+
+func TestDonutColorValidationAndSafeFallback(t *testing.T) {
+	// 1. Supported valid color syntaxes render in both ring stroke and legend fill.
+	validSlices := []charts.DonutSlice{
+		{Label: "Hex3", Value: 10, Color: "#0f8"},
+		{Label: "Hex6", Value: 20, Color: "#123abc"},
+		{Label: "RGBA", Value: 30, Color: "rgba(12, 34, 56, 0.8)"},
+		{Label: "HSL", Value: 15, Color: "hsl(210, 80%, 50%)"},
+		{Label: "Named", Value: 15, Color: "teal"},
+		{Label: "Var", Value: 10, Color: "var(--pulse-accent)"},
+	}
+	validSVG := string(charts.Donut(validSlices, "Valid", "100"))
+	for _, s := range validSlices {
+		wantRing := `stroke="` + s.Color + `"`
+		wantLegend := `fill="` + s.Color + `"`
+		if !strings.Contains(validSVG, wantRing) {
+			t.Fatalf("valid color %q missing from ring: %s", s.Color, validSVG)
+		}
+		if !strings.Contains(validSVG, wantLegend) {
+			t.Fatalf("valid color %q missing from legend: %s", s.Color, validSVG)
+		}
+	}
+
+	// 2. Unsupported or malicious palette values MUST fall back safely in both ring and legend.
+	badSlices := []charts.DonutSlice{
+		{Label: "Inject", Value: 40, Color: `red" onload="alert(1)`},
+		{Label: "URL", Value: 30, Color: `url(javascript:alert(1))`},
+		{Label: "BadHex", Value: 20, Color: `#12345`},
+		{Label: "Tag", Value: 10, Color: `<script>alert(1)</script>`},
+	}
+	badSVG := string(charts.Donut(badSlices, "Safe", "100"))
+	for _, forbidden := range []string{"onload=", "javascript:", "<script>", "#12345"} {
+		if strings.Contains(badSVG, forbidden) {
+			t.Fatalf("unsafe color payload %q leaked into trusted Donut SVG:\n%s", forbidden, badSVG)
+		}
+	}
+	// Fallback palette defaults for indices 0..3 must appear in both ring and legend.
+	for _, fallback := range []string{"#6366f1", "#0d9488", "#f59e0b", "#e11d48"} {
+		if !strings.Contains(badSVG, `stroke="`+fallback+`"`) {
+			t.Fatalf("ring missing fallback color %s:\n%s", fallback, badSVG)
+		}
+		if !strings.Contains(badSVG, `fill="`+fallback+`"`) {
+			t.Fatalf("legend missing fallback color %s:\n%s", fallback, badSVG)
+		}
+	}
+}
