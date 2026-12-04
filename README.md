@@ -12,6 +12,7 @@ Build fast, interactive web apps directly on top of your Go business logic — o
 
 Internal dashboards, ops consoles, calculators, and team microsites shouldn't wait on a separate frontend codebase, a throwaway API layer, or per-seat tool licenses. With Pulse, the engineers who already own your Go data and services ship interactive web apps directly — with live charts, role-based workflows, company SSO, and real-time updates streamed surgically over plain HTTP via HTMX `hx-swap-oob`.
 
+🚀 **Live Showcase (24 Interactive Apps):** [https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)  
 📖 **Documentation:** [https://megacoderkim.github.io/pulse/](https://megacoderkim.github.io/pulse/)
 
 ---
@@ -133,7 +134,7 @@ Every `pulse new` project also includes a production `Dockerfile`, `docker-compo
 
 ## Explore All 24 Interactive Examples
 
-Launch the unified **Examples Gallery Hub** — a single zero-dependency Go binary mounting all **24 live showcase apps** under `/demos/<slug>/` with instant search, category tabs, Light/Dark mode, and manifest links:
+Try all **24 live showcase apps** right now at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)**, or launch the unified **Examples Gallery Hub** locally — a single zero-dependency Go binary mounting every app under `/demos/<slug>/` with instant search, category tabs, Light/Dark mode, and manifest links:
 
 ```bash
 # Browse all 24 live examples on http://localhost:8090

@@ -6,6 +6,9 @@ Build fast, interactive web apps directly on top of your Go business logic — o
 
 Internal dashboards, ops consoles, calculators, and microsites shouldn't wait on a separate frontend team, a throwaway API layer, or per-seat tool licenses. With Pulse, the engineers who already own your Go data and services ship interactive web apps directly — with live charts, role-based actions, company SSO, and real-time updates compiled into one self-contained binary.
 
+!!! tip "Try All 24 Live Apps in Your Browser"
+    Explore the live **Pulse Examples Gallery** at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)** — all 24 interactive dashboards, internal tools, and microsites served from one zero-dependency Go binary.
+
 ---
 
 ## What Teams Build With Pulse
@@ -46,5 +49,5 @@ flowchart LR
 - [Why Pulse?](getting-started/why-pulse.md) — how Pulse lets Go teams ship dashboards, internal tools, and microsites without frontend sprawl or vendor lock-in.
 - [Quick Start](getting-started/quickstart.md) — run the flagship dashboard or scaffold your own app in under 5 minutes.
 - [Internal Tools & Capabilities](getting-started/building-internal-tools.md) — RBAC actions, SSE background tasks, namespaced modules, and durable sessions.
-- [Examples Gallery](examples/gallery.md) — browse all 24 runnable apps in one binary (`make gallery`) or launch standalone examples locally.
+- [Examples Gallery](examples/gallery.md) — try all 24 apps live at [pulse-gallery.fly.dev](https://pulse-gallery.fly.dev) or run them locally in one binary (`make gallery`).
 - [Architecture & ADR-001](architecture/overview.md) — explore the hexagonal boundaries and reactive kernel design.
