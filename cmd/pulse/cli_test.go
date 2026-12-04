@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +66,124 @@ func TestRunNewValidationAndScaffolding(t *testing.T) {
 	// Re-running in the same directory must refuse to overwrite.
 	if err := runNew([]string{"demo-app"}); err == nil {
 		t.Fatalf("expected error when directory already exists")
+	}
+
+	// Generating without --pulse-dir pins the published defaultModuleVersion with no replace directive,
+	// even if CLI version is bumped to an unreleased development version.
+	origVersion := version
+	version = "0.99.0-dev"
+	t.Cleanup(func() { version = origVersion })
+
+	if err := runNew([]string{"released-app"}); err != nil {
+		t.Fatalf("runNew(released-app) failed: %v", err)
+	}
+	relModBytes, err := os.ReadFile(filepath.Join(tmp, "released-app/go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	relMod := string(relModBytes)
+	_, wantModVer := effectiveVersions()
+	wantReq := "require github.com/MegacoderKim/pulse " + wantModVer
+	if !strings.Contains(relMod, wantReq) || strings.Contains(relMod, "replace ") {
+		t.Fatalf("expected released go.mod with %q and no replace, got:\n%s", wantReq, relMod)
+	}
+
+	// Explicit --pulse-version override supports untagged release-candidate testing.
+	if err := runNew([]string{"candidate-app", "--pulse-version", "v0.99.0-rc.1"}); err != nil {
+		t.Fatalf("runNew(candidate-app) failed: %v", err)
+	}
+	candModBytes, err := os.ReadFile(filepath.Join(tmp, "candidate-app/go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(candModBytes), "require github.com/MegacoderKim/pulse v0.99.0-rc.1") {
+		t.Fatalf("unexpected candidate go.mod:\n%s", string(candModBytes))
+	}
+	if err := runNew([]string{"badver-app", "--pulse-version", "0.5.0"}); err == nil {
+		t.Fatalf("expected error for --pulse-version missing leading 'v'")
+	}
+}
+
+func TestResolveVersionsFromBuildInfoAndFallbacks(t *testing.T) {
+	cases := []struct {
+		name      string
+		mainVer   string
+		ldVer     string
+		ldModVer  string
+		wantCLI   string
+		wantMod   string
+	}{
+		{
+			name:    "tagged pre-release go install",
+			mainVer: "v0.99.0-rc.1",
+			wantCLI: "0.99.0-rc.1",
+			wantMod: "v0.99.0-rc.1",
+		},
+		{
+			name:    "tagged release go install",
+			mainVer: "v0.5.0",
+			wantCLI: "0.5.0",
+			wantMod: "v0.5.0",
+		},
+		{
+			name:    "local devel build falls back to published tag",
+			mainVer: "(devel)",
+			wantCLI: fallbackCLIVersion,
+			wantMod: fallbackModuleVersion,
+		},
+		{
+			name:    "pseudo-version falls back to published tag",
+			mainVer: "v0.4.1-0.20261204081800-abcdef123456",
+			wantCLI: fallbackCLIVersion,
+			wantMod: fallbackModuleVersion,
+		},
+		{
+			name:    "dirty tagged build falls back to published tag",
+			mainVer: "v0.5.0+dirty",
+			wantCLI: fallbackCLIVersion,
+			wantMod: fallbackModuleVersion,
+		},
+		{
+			name:     "explicit ldflags override build info",
+			mainVer:  "(devel)",
+			ldVer:    "0.6.0",
+			ldModVer: "v0.6.0",
+			wantCLI:  "0.6.0",
+			wantMod:  "v0.6.0",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bi := &debug.BuildInfo{Main: debug.Module{Version: tc.mainVer}}
+			gotCLI, gotMod := resolveVersions(bi, tc.ldVer, tc.ldModVer)
+			if gotCLI != tc.wantCLI || gotMod != tc.wantMod {
+				t.Fatalf("resolveVersions(%q, %q, %q) = (%q, %q), want (%q, %q)",
+					tc.mainVer, tc.ldVer, tc.ldModVer, gotCLI, gotMod, tc.wantCLI, tc.wantMod)
+			}
+		})
+	}
+}
+
+func TestNewInstructionsMatchREADME(t *testing.T) {
+	readmeBytes, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatalf("read README.md: %v", err)
+	}
+	readme := string(readmeBytes)
+
+	steps := formatNewNextSteps("/tmp/my-dashboard", "my-dashboard")
+	for _, cmd := range []string{
+		"cd my-dashboard",
+		"go mod tidy",
+		"pulse dev --addr :8080",
+	} {
+		if !strings.Contains(steps, cmd) {
+			t.Fatalf("generated next steps missing %q:\n%s", cmd, steps)
+		}
+		if !strings.Contains(readme, cmd) {
+			t.Fatalf("README.md missing matching CLI step %q", cmd)
+		}
 	}
 }
 

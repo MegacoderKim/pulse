@@ -29,21 +29,30 @@ go run ./cmd/pulse inspect --url http://localhost:8080
 go run ./cmd/pulse inspect --url http://localhost:8080 --format mermaid
 ```
 
+When you're done exploring, press `Ctrl-C` in the first terminal to stop the Population example and free port `8080` (or pass `--addr :8090` in the steps below).
+
 ## 3. Scaffold a New Pulse App
 
-Use `pulse new` to generate a self-contained starter application:
+Install the CLI and generate a self-contained starter application:
 
 ```bash
-go run ./cmd/pulse new my-dashboard --pulse-dir .
+go install github.com/MegacoderKim/pulse/cmd/pulse@latest
+
+pulse new my-dashboard
 cd my-dashboard
-go run . --dev
+go mod tidy
+pulse dev --addr :8080
 ```
+
+*(Developing against a local checkout of Pulse? Pass `--pulse-dir /path/to/pulse` to `pulse new` to add a local `replace` directive in `go.mod`.)*
 
 ## 4. Build a Single-Binary Production Executable
 
+Press `Ctrl-C` to stop `pulse dev`, then build and run your generated app directly from inside `my-dashboard`:
+
 ```bash
-go build -o population-dashboard ./examples/population
-./population-dashboard --addr :8080
+go build -o my-dashboard .
+./my-dashboard --addr :8080
 ```
 
 All HTML templates, Bulma CSS, Pulse CSS, and HTMX 2.0 are embedded via `embed.FS` inside the single binary.

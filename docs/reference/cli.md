@@ -13,13 +13,23 @@ go run ./cmd/pulse <command> [flags]
 Scaffolds a ready-to-run Pulse application with embedded templates, typed inputs, and HTMX OOB wiring.
 
 ```bash
-pulse new <app-name> [--module <go-module-path>] [--pulse-dir <local-pulse-repo>]
+pulse new my-dashboard
+cd my-dashboard
+go mod tidy
+pulse dev --addr :8080
+```
+
+Full syntax:
+
+```bash
+pulse new <app-name> [--module <go-module-path>] [--pulse-dir <local-pulse-repo>] [--pulse-version <vX.Y.Z>]
 ```
 
 | Flag | Description |
 |---|---|
 | `--module` | Custom Go module path (defaults to `<app-name>`) |
 | `--pulse-dir` | Adds a local `replace` directive in `go.mod` pointing to a local checkout of Pulse |
+| `--pulse-version` | Overrides the Pulse module version written to `go.mod` (defaults to the latest published release) |
 
 Flags may be passed either before or after `<app-name>`.
 
@@ -57,4 +67,4 @@ pulse mcp [--url http://localhost:8080]
 
 ## `pulse version`
 
-Prints the installed Pulse CLI version (`pulse v0.2.0`).
+Prints the installed Pulse CLI version (`pulse v0.4.0`).
