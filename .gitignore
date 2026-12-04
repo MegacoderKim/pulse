@@ -30,3 +30,10 @@ cover*.out
 # Local environment overrides
 .env
 .env.local
+
+# Local Fly.io deployment config & secrets (keep personal app names/orgs out of git)
+.fly.local.env
+/fly.toml
+/fly.*.toml
+*.fly.local.toml
+/.fly/

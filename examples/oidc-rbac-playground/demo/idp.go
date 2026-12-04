@@ -45,24 +45,28 @@ type authCodeEntry struct {
 }
 
 // loopbackOIDCIdP is a self-contained, standard-library-only OIDC Identity
-// Provider running on 127.0.0.1:0 with real RSA-2048 JWKS and PKCE S256
-// verification so the playground executes a genuine 3-legged OIDC flow with
-// zero external infrastructure.
+// Provider running its server-to-server discovery/token/JWKS endpoints on
+// 127.0.0.1:0 with real RSA-2048 JWKS and PKCE S256 verification. When hosted
+// behind a public origin, its browser-facing authorize endpoint can be mounted
+// on the public app so visitors complete a genuine 3-legged OIDC flow over
+// HTTPS with zero external infrastructure.
 type loopbackOIDCIdP struct {
-	issuer   string
-	kid      string
-	privKey  *rsa.PrivateKey
-	listener net.Listener
-	server   *http.Server
+	issuer             string
+	authorizeURL       string
+	allowedRedirectURI string
+	kid                string
+	privKey            *rsa.PrivateKey
+	listener           net.Listener
+	server             *http.Server
 
-	mu            sync.Mutex
-	nextPersona   string
-	codes         map[string]authCodeEntry
-	tokensIssued  int
-	pkceVerified  int
+	mu           sync.Mutex
+	nextPersona  string
+	codes        map[string]authCodeEntry
+	tokensIssued int
+	pkceVerified int
 }
 
-func startLoopbackOIDCIdP() (*loopbackOIDCIdP, error) {
+func startLoopbackOIDCIdP(authorizeURL, allowedRedirectURI string) (*loopbackOIDCIdP, error) {
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, fmt.Errorf("generate idp rsa key: %w", err)
@@ -73,12 +77,14 @@ func startLoopbackOIDCIdP() (*loopbackOIDCIdP, error) {
 	}
 
 	idp := &loopbackOIDCIdP{
-		issuer:      "http://" + ln.Addr().String(),
-		kid:         "pulse-demo-rsa-1",
-		privKey:     priv,
-		listener:    ln,
-		nextPersona: "bob",
-		codes:       make(map[string]authCodeEntry),
+		issuer:             "http://" + ln.Addr().String(),
+		authorizeURL:       strings.TrimSpace(authorizeURL),
+		allowedRedirectURI: strings.TrimSpace(allowedRedirectURI),
+		kid:                "pulse-demo-rsa-1",
+		privKey:            priv,
+		listener:           ln,
+		nextPersona:        "bob",
+		codes:              make(map[string]authCodeEntry),
 	}
 
 	mux := http.NewServeMux()
@@ -119,14 +125,18 @@ func (idp *loopbackOIDCIdP) Stats() (issued, pkce int) {
 }
 
 func (idp *loopbackOIDCIdP) handleDiscovery(w http.ResponseWriter, _ *http.Request) {
+	authEndpoint := idp.issuer + "/authorize"
+	if idp.authorizeURL != "" {
+		authEndpoint = idp.authorizeURL
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"issuer":                 idp.issuer,
-		"authorization_endpoint": idp.issuer + "/authorize",
-		"token_endpoint":         idp.issuer + "/token",
-		"jwks_uri":               idp.issuer + "/jwks",
-		"response_types_supported": []string{"code"},
-		"code_challenge_methods_supported": []string{"S256"},
+		"issuer":                                idp.issuer,
+		"authorization_endpoint":                authEndpoint,
+		"token_endpoint":                        idp.issuer + "/token",
+		"jwks_uri":                              idp.issuer + "/jwks",
+		"response_types_supported":              []string{"code"},
+		"code_challenge_methods_supported":      []string{"S256"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},
 	})
 }
@@ -157,6 +167,10 @@ func (idp *loopbackOIDCIdP) handleAuthorize(w http.ResponseWriter, r *http.Reque
 	clientID := q.Get("client_id")
 	if redirectURI == "" || state == "" || challenge == "" {
 		http.Error(w, "missing required OIDC parameters", http.StatusBadRequest)
+		return
+	}
+	if idp.allowedRedirectURI != "" && redirectURI != idp.allowedRedirectURI {
+		http.Error(w, "unauthorized redirect_uri", http.StatusBadRequest)
 		return
 	}
 

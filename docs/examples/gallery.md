@@ -81,4 +81,4 @@ make examples
 docker compose up --build
 ```
 
-See the [Docker & Deployment Guide](../guide/docker-deployment.md) for production builds, persistent volumes, and Cloud Run / Fly.io / Kubernetes recipes.
+See the [Docker & Deployment Guide](../guide/docker-deployment.md) for production builds, persistent volumes, single-VM HTTPS, and [one-command Fly.io showcase deploys](../guide/docker-deployment.md#deploy-to-flyio) (keeping personal Fly config gitignored).

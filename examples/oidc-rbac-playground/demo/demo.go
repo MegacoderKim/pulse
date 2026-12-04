@@ -40,18 +40,40 @@ func Demo() demokit.Demo {
 
 const defaultRoleMapSpec = "pulse-viewers=viewer,pulse-ops=operator,pulse-admins=admin"
 
-// Build constructs the OIDC & RBAC Playground using default localhost origin
-// (or PULSE_PUBLIC_ORIGIN when overridden).
-func Build(opts demokit.Options) (*demokit.Instance, error) {
-	origin := strings.TrimRight(strings.TrimSpace(os.Getenv("PULSE_PUBLIC_ORIGIN")), "/")
-	if origin == "" {
-		if demokit.NormalizeBasePath(opts.BasePath) != "" {
-			origin = "http://localhost:8090"
-		} else {
-			origin = "http://localhost:8113"
+// defaultPublicOrigin resolves the browser-facing origin for OIDC redirects:
+// explicit PULSE_PUBLIC_ORIGIN wins, followed by Fly.io's injected FLY_APP_NAME,
+// falling back to local development defaults.
+func defaultPublicOrigin(basePath string) string {
+	if origin := strings.TrimRight(strings.TrimSpace(os.Getenv("PULSE_PUBLIC_ORIGIN")), "/"); origin != "" {
+		return origin
+	}
+	if flyApp := strings.TrimSpace(os.Getenv("FLY_APP_NAME")); flyApp != "" && isSafeHostLabel(flyApp) {
+		return "https://" + flyApp + ".fly.dev"
+	}
+	if demokit.NormalizeBasePath(basePath) != "" {
+		return "http://localhost:8090"
+	}
+	return "http://localhost:8113"
+}
+
+func isSafeHostLabel(s string) bool {
+	if len(s) == 0 || len(s) > 63 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '-' {
+			return false
 		}
 	}
-	return BuildWithOrigin(opts, origin)
+	return s[0] != '-' && s[len(s)-1] != '-'
+}
+
+// Build constructs the OIDC & RBAC Playground using default localhost origin
+// (or PULSE_PUBLIC_ORIGIN / FLY_APP_NAME when deployed).
+func Build(opts demokit.Options) (*demokit.Instance, error) {
+	return BuildWithOrigin(opts, defaultPublicOrigin(opts.BasePath))
 }
 
 // BuildWithOrigin constructs the playground bound to a specific public origin
@@ -66,7 +88,16 @@ func BuildWithOrigin(opts demokit.Options, publicOrigin string) (*demokit.Instan
 		return nil, err
 	}
 
-	idp, err := startLoopbackOIDCIdP()
+	basePath := demokit.NormalizeBasePath(opts.BasePath)
+	postRedirect := basePath + "/"
+	if basePath == "" {
+		postRedirect = "/"
+	}
+	cleanOrigin := strings.TrimRight(strings.TrimSpace(publicOrigin), "/")
+	callbackURL := cleanOrigin + basePath + "/auth/callback"
+	authorizeURL := cleanOrigin + basePath + "/idp/authorize"
+
+	idp, err := startLoopbackOIDCIdP(authorizeURL, callbackURL)
 	if err != nil {
 		return nil, err
 	}
@@ -83,17 +114,10 @@ func BuildWithOrigin(opts demokit.Options, publicOrigin string) (*demokit.Instan
 		return nil, err
 	}
 
-	basePath := demokit.NormalizeBasePath(opts.BasePath)
-	postRedirect := basePath + "/"
-	if basePath == "" {
-		postRedirect = "/"
-	}
-	cleanOrigin := strings.TrimRight(strings.TrimSpace(publicOrigin), "/")
-
 	provider, err := oidc.New(oidc.Config{
 		Issuer:             idp.issuer,
 		ClientID:           "pulse-oidc-playground",
-		RedirectURL:        cleanOrigin + basePath + "/auth/callback",
+		RedirectURL:        callbackURL,
 		GroupRoleMap:       baseRoleMap,
 		CookieSecret:       cookieSecret,
 		CookieName:         "pulse_oidc_playground_auth",
@@ -131,6 +155,10 @@ func BuildWithOrigin(opts demokit.Options, publicOrigin string) (*demokit.Instan
 
 	// Canonical one-line OIDC mount: registers GET /auth/login, GET /auth/callback, POST /auth/logout.
 	provider.Mount(a)
+
+	// Browser-facing authorize endpoint on the public origin so remote visitors
+	// (e.g. Fly.io) complete the full 3-legged PKCE redirect flow without hitting 127.0.0.1.
+	a.HandlePublic("GET", "/idp/authorize", "Embedded OIDC IdP authorization endpoint", http.HandlerFunc(idp.handleAuthorize))
 
 	// Persona switcher picks which user the embedded loopback IdP will issue a
 	// signed RS256 ID token for, then redirects immediately into /auth/login.
