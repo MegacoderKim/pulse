@@ -19,10 +19,15 @@ import (
 // ErrNotFound is returned when a session ID does not exist or has expired.
 var ErrNotFound = errors.New("session: not found")
 
+// ErrVersionConflict is returned by CASStore.SaveIfVersion when another replica
+// committed a newer Snapshot.Version before this write completed.
+var ErrVersionConflict = errors.New("session: snapshot version conflict")
+
 // Snapshot is the serializable state of a single user session.
 type Snapshot struct {
 	ID          string         `json:"id"`
 	PrincipalID string         `json:"principal_id,omitempty"`
+	Version     uint64         `json:"version,omitempty"`
 	Values      map[string]any `json:"values"`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
@@ -46,6 +51,13 @@ type Store interface {
 	Save(ctx context.Context, snap *Snapshot) error
 	Delete(ctx context.Context, id string) error
 	Close() error
+}
+
+// CASStore is an optional extension of Store supporting optimistic
+// compare-and-swap persistence keyed by Snapshot.Version.
+type CASStore interface {
+	Store
+	SaveIfVersion(ctx context.Context, expectedVersion uint64, snap *Snapshot) error
 }
 
 // NewID generates a cryptographically random 128-bit hex session identifier.

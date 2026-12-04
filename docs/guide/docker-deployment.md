@@ -8,7 +8,7 @@ Because Pulse compiles your Go code, HTML templates, HTMX, Bulma CSS, and Pulse 
 
 **Start with one Pulse replica on a single VM** (for example a Hetzner Cloud CX22 or CAX11 instance) backed by `session.FileStore` on a persistent Docker volume and Caddy for automatic Let's Encrypt HTTPS.
 
-> **Current multi-replica limitation:** Each running Pulse container keeps its own in-memory reactive `Runtime` cache and in-process `events.MemoryBus` / `sse.Broker` subscribers. Running two warm replicas behind a round-robin load balancer without shared-store cache invalidation or sticky sessions can cause one replica to serve stale cached input values or miss cross-replica SSE events. Keep `replicas: 1` for single-VM and early production deployments until you configure shared-store revalidation and sticky/brokered SSE routing (see [Sessions & Scaling](sessions.md)).
+> **Scaling beyond one replica:** Pulse supports consistent input state across warm replicas when every pod shares the same `PULSE_COOKIE_SECRET` and a shared `session.CASStore` backend (re-syncing cached runtimes from `Snapshot.Version` on every request and merging overlapping disjoint edits via CAS retry). However, in-process SSE streams and `events.MemoryBus` remain pod-local, so multi-replica deployments require sticky routing (`sessionAffinity: ClientIP`) for per-session SSE and an external `events.Bus` (Redis/NATS/Postgres `LISTEN/NOTIFY`) for cross-replica broadcast SSE. See [Sessions & Scaling](sessions.md) and [`deploy/kubernetes/pulse-deployment.yaml`](https://github.com/MegacoderKim/pulse/blob/main/deploy/kubernetes/pulse-deployment.yaml).
 
 ---
 

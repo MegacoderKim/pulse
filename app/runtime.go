@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/MegacoderKim/pulse/reactive"
 )
@@ -110,6 +111,8 @@ type Runtime struct {
 	SessionID   string
 	Graph       *reactive.Graph
 	inspecting  bool
+	version     uint64
+	updatedAt   time.Time
 	signals     map[string]any // name -> *reactive.Signal[T]
 	setters     map[string]signalSetter
 	outputs     map[string]*outputBinding
