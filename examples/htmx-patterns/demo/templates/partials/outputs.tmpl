@@ -1,0 +1,105 @@
+{{define "cascading_panel"}}
+<div class="box p-3 mb-0" style="background:var(--pulse-surface-alt); border:1px solid var(--pulse-border); box-shadow:none;">
+  <p class="is-size-7 has-text-weight-semibold mb-2">{{.Label}} Options</p>
+  <div class="field mb-2">
+    <label class="label is-size-7 mb-1">Region</label>
+    <div class="select is-small is-fullwidth">
+      <select>{{range .Regions}}<option>{{.}}</option>{{end}}</select>
+    </div>
+  </div>
+  <div class="field mb-0">
+    <label class="label is-size-7 mb-1">Recommended Instance</label>
+    <div class="select is-small is-fullwidth">
+      <select>{{range .Instances}}<option>{{.}}</option>{{end}}</select>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "flags_table"}}
+<table class="table is-fullwidth is-hoverable is-size-7 pulse-table">
+  <thead>
+    <tr><th>Flag</th><th>Owner</th><th>Rollout</th><th>State</th><th class="has-text-right">Action</th></tr>
+  </thead>
+  <tbody>
+    {{$bp := .BasePath}}
+    {{range .Flags}}
+      {{template "flag_row" (dict "BasePath" $bp "Flag" .)}}
+    {{end}}
+  </tbody>
+</table>
+{{end}}
+
+{{define "flag_row"}}
+<tr id="row-{{.Flag.ID}}">
+  <td><strong>{{.Flag.Name}}</strong><br><code class="is-size-7">{{.Flag.ID}}</code></td>
+  <td>{{.Flag.Owner}}</td>
+  <td>{{.Flag.Rollout}}%</td>
+  <td>{{if .Flag.Enabled}}<span class="tag is-success is-light">Enabled</span>{{else}}<span class="tag is-light">Paused</span>{{end}}</td>
+  <td class="has-text-right">
+    <button type="button" class="button is-small is-light"
+      hx-get="{{.BasePath}}/flags/{{.Flag.ID}}/edit" hx-target="#row-{{.Flag.ID}}" hx-swap="outerHTML">
+      Edit
+    </button>
+  </td>
+</tr>
+{{end}}
+
+{{define "flag_row_edit"}}
+<tr id="row-{{.Flag.ID}}" style="background:var(--pulse-accent-soft);">
+  <td colspan="5">
+    <form hx-post="{{.BasePath}}/flags/{{.Flag.ID}}" hx-target="#row-{{.Flag.ID}}" hx-swap="outerHTML">
+      <div class="columns is-vcentered is-mobile mb-1">
+        <div class="column is-3">
+          <strong>{{.Flag.Name}}</strong>
+        </div>
+        <div class="column is-3">
+          <input class="input is-small" type="text" name="owner" value="{{.Flag.Owner}}" placeholder="owner">
+        </div>
+        <div class="column is-2">
+          <input class="input is-small" type="number" name="rollout" value="{{.Flag.Rollout}}" placeholder="0-100">
+        </div>
+        <div class="column is-2">
+          <label class="checkbox is-size-7">
+            <input type="checkbox" name="enabled" value="true" {{if .Flag.Enabled}}checked{{end}}> Enabled
+          </label>
+        </div>
+        <div class="column is-2 has-text-right">
+          <button type="submit" class="button is-small is-primary">Save</button>
+          <button type="button" class="button is-small is-light"
+            hx-get="{{.BasePath}}/flags/{{.Flag.ID}}" hx-target="#row-{{.Flag.ID}}" hx-swap="outerHTML">Cancel</button>
+        </div>
+      </div>
+      {{if .Error}}<p class="pulse-field-error">{{.Error}}</p>{{end}}
+    </form>
+  </td>
+</tr>
+{{end}}
+
+{{define "modal_dialog"}}
+<div class="modal is-active">
+  <div class="modal-background" hx-get="{{.BasePath}}/modal/close" hx-target="#modal-host" hx-swap="innerHTML"></div>
+  <div class="modal-card">
+    <header class="modal-card-head">
+      <p class="modal-card-title is-size-5">Server-Rendered Flag Snapshot</p>
+      <button type="button" class="delete" aria-label="close"
+        hx-get="{{.BasePath}}/modal/close" hx-target="#modal-host" hx-swap="innerHTML"></button>
+    </header>
+    <section class="modal-card-body">
+      <p class="is-size-7 has-text-grey mb-3">Rendered on the server at <code>{{.Time}}</code> with zero client modal JS state.</p>
+      <table class="table is-fullwidth is-narrow is-size-7">
+        <thead><tr><th>ID</th><th>Owner</th><th>Rollout</th><th>Enabled</th></tr></thead>
+        <tbody>
+          {{range .Flags}}
+          <tr><td><code>{{.ID}}</code></td><td>{{.Owner}}</td><td>{{.Rollout}}%</td><td>{{.Enabled}}</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </section>
+    <footer class="modal-card-foot">
+      <button type="button" class="button is-small is-primary"
+        hx-get="{{.BasePath}}/modal/close" hx-target="#modal-host" hx-swap="innerHTML">Close</button>
+    </footer>
+  </div>
+</div>
+{{end}}

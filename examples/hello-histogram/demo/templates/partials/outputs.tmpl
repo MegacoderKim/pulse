@@ -1,0 +1,32 @@
+{{define "stats"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Samples</div>
+    <div class="pulse-kpi-value">{{.Count}}</div>
+    <div class="pulse-kpi-sub">{{.Bins}} bins</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Mean</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{printf "%.1f" .Mean}}</div>
+    <div class="pulse-kpi-sub">{{.Unit}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Median</div>
+    <div class="pulse-kpi-value">{{printf "%.1f" .Median}}</div>
+    <div class="pulse-kpi-sub">{{.Unit}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">P95</div>
+    <div class="pulse-kpi-value pulse-kpi-warning">{{printf "%.1f" .P95}}</div>
+    <div class="pulse-kpi-sub">{{.Unit}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "chart"}}
+<div class="pulse-card-header">
+  <span class="pulse-card-title">{{.Label}} ({{.Bins}} bins · max {{.MaxFreq}}/bin)</span>
+  <span class="pulse-pill">Zero JS Charts</span>
+</div>
+<div class="pulse-chart-wrap">{{.SVG}}</div>
+{{end}}

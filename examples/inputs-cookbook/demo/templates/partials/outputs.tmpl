@@ -1,0 +1,47 @@
+{{define "summary_panel"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Validated Server State: <code>{{.Slug}}</code></span>
+    {{if .WithinBudget}}
+      <span class="pulse-pill">Within Budget</span>
+    {{else}}
+      <span class="tag is-danger is-light">Over Budget</span>
+    {{end}}
+  </div>
+  <div class="pulse-kpi-grid mb-4">
+    <div class="pulse-kpi">
+      <div class="pulse-kpi-label">Estimated Monthly</div>
+      <div class="pulse-kpi-value pulse-kpi-accent">${{printf "%.0f" .EstimatedCost}}</div>
+      <div class="pulse-kpi-sub">{{.TeamSize}} seats · {{.Region}}</div>
+    </div>
+    <div class="pulse-kpi">
+      <div class="pulse-kpi-label">Budget Headroom</div>
+      <div class="pulse-kpi-value {{if .WithinBudget}}pulse-kpi-positive{{else}}pulse-kpi-danger{{end}}">${{printf "%.0f" .Headroom}}</div>
+      <div class="pulse-kpi-sub">Cap: ${{printf "%.1f" .BudgetK}}k/mo</div>
+    </div>
+  </div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table">
+    <thead><tr><th>Signal</th><th>Primitive</th><th>Go Type</th><th class="has-text-right">Typed Value</th></tr></thead>
+    <tbody>
+      {{range .Rows}}
+      <tr>
+        <td><code>{{.Name}}</code></td>
+        <td class="has-text-grey">{{.Kind}}</td>
+        <td><code>{{.GoType}}</code></td>
+        <td class="has-text-right has-text-weight-semibold">{{.Value}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{define "bookmark_panel"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Shareable Bookmark URL (<code>BookmarkURL: true</code>)</span>
+    <a class="button is-small is-light" href="{{.FullPath}}">Open Deep Link</a>
+  </div>
+  <pre class="pulse-graph-pre mb-0">{{.FullPath}}</pre>
+</div>
+{{end}}

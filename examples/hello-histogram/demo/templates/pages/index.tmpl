@@ -1,0 +1,52 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Hello Histogram</h1>
+  <p class="is-size-7 has-text-grey">Minimal Pulse starter: drag the bin slider or switch datasets to recompute the memoized model and swap only the SVG chart + KPI strip.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-4">
+    <div class="pulse-card">
+      <div class="pulse-card-title mb-4">Controls</div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="in-bins">Number of Bins</label>
+          <span class="pulse-control-value" id="bins-label">{{.Inputs.bins}}</span>
+        </div>
+        <input id="in-bins" class="pulse-range" type="range" name="bins" min="4" max="36" step="1" value="{{.Inputs.bins}}"
+          hx-post="{{.BasePath}}/_pulse/input/bins" hx-trigger="input changed delay:60ms" hx-swap="none">
+        <div id="error-bins"></div>
+      </div>
+      <div class="pulse-control-group mb-0">
+        <label class="pulse-control-label" for="in-dataset">Dataset</label>
+        <div class="select is-small is-fullwidth mt-2">
+          <select id="in-dataset" name="dataset" hx-post="{{.BasePath}}/_pulse/input/dataset" hx-trigger="change" hx-swap="none">
+            <option value="latency_ms" {{if eq .Inputs.dataset "latency_ms"}}selected{{end}}>API Request Latency (ms)</option>
+            <option value="geyser_wait" {{if eq .Inputs.dataset "geyser_wait"}}selected{{end}}>Eruption Wait Interval (min)</option>
+            <option value="order_totals" {{if eq .Inputs.dataset "order_totals"}}selected{{end}}>Checkout Order Totals (USD)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="column is-8">
+    <div id="stats" class="mb-4">{{template "stats" .Outputs.stats}}</div>
+    <div class="pulse-card">
+      <div id="chart">{{template "chart" .Outputs.chart}}</div>
+    </div>
+  </div>
+</div>
+
+<details class="pulse-card mt-5">
+  <summary class="pulse-card-title" style="cursor:pointer;">Reactive Dependency Graph ({{len .Graph.Nodes}} nodes · {{len .Graph.Edges}} edges)</summary>
+  <div class="pulse-chart-wrap mt-3">{{.GraphSVG}}</div>
+</details>
+<script nonce="{{.CSPNonce}}">
+  var binsEl = document.getElementById("in-bins");
+  var binsLabel = document.getElementById("bins-label");
+  if (binsEl && binsLabel) {
+    binsEl.addEventListener("input", function() { binsLabel.textContent = binsEl.value; });
+  }
+</script>
+{{end}}

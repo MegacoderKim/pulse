@@ -1,0 +1,102 @@
+{{define "workspace_shell"}}
+<div style="--pulse-accent:{{.Palette.Accent}}; --pulse-accent-soft:{{.Palette.Soft}}; --pulse-accent-hover:{{.Palette.Hover}};">
+  {{if eq .Layout "topnav"}}
+  <div class="tabs is-boxed is-small mb-4">
+    <ul>
+      <li class="{{if eq .Tab "overview"}}is-active{{end}}"><a hx-post="{{.BasePath}}/_pulse/input/tab" hx-vals='{"tab":"overview"}' hx-swap="none">Overview KPIs</a></li>
+      <li class="{{if eq .Tab "sla"}}is-active{{end}}"><a hx-post="{{.BasePath}}/_pulse/input/tab" hx-vals='{"tab":"sla"}' hx-swap="none">Service Health</a></li>
+      <li class="{{if eq .Tab "components"}}is-active{{end}}"><a hx-post="{{.BasePath}}/_pulse/input/tab" hx-vals='{"tab":"components"}' hx-swap="none">Accordions &amp; Tokens</a></li>
+    </ul>
+  </div>
+  {{end}}
+
+  <div class="columns">
+    {{if eq .Layout "sidebar"}}
+    <div class="column is-3">
+      <aside class="pulse-card">
+        <div class="pulse-card-title mb-3">Sidebar Nav</div>
+        <aside class="menu is-size-7">
+          <ul class="menu-list">
+            <li><a class="{{if eq .Tab "overview"}}is-active{{end}}" hx-post="{{.BasePath}}/_pulse/input/tab" hx-vals='{"tab":"overview"}' hx-swap="none">Overview KPIs</a></li>
+            <li><a class="{{if eq .Tab "sla"}}is-active{{end}}" hx-post="{{.BasePath}}/_pulse/input/tab" hx-vals='{"tab":"sla"}' hx-swap="none">Service Health</a></li>
+            <li><a class="{{if eq .Tab "components"}}is-active{{end}}" hx-post="{{.BasePath}}/_pulse/input/tab" hx-vals='{"tab":"components"}' hx-swap="none">Accordions &amp; Tokens</a></li>
+          </ul>
+        </aside>
+        <hr class="my-3">
+        <p class="is-size-7 has-text-grey">Palette: <strong>{{.Palette.Name}}</strong></p>
+      </aside>
+    </div>
+    {{end}}
+
+    <div class="column {{if eq .Layout "sidebar"}}is-9{{else if eq .Layout "split"}}is-6{{else}}is-12{{end}}">
+      <div class="pulse-card {{if .Compact}}p-3{{end}}">
+        <div class="pulse-card-header">
+          <span class="pulse-card-title">Shell: {{.Layout}} · Tab: {{.Tab}}</span>
+          <span class="pulse-pill">{{.Palette.Name}}</span>
+        </div>
+
+        {{if eq .Tab "overview"}}
+        <div class="pulse-kpi-grid">
+          <div class="pulse-kpi">
+            <div class="pulse-kpi-label">Active Services</div>
+            <div class="pulse-kpi-value pulse-kpi-accent">{{len .Services}}</div>
+            <div class="pulse-kpi-sub">All monitored</div>
+          </div>
+          <div class="pulse-kpi">
+            <div class="pulse-kpi-label">Monthly Infra</div>
+            <div class="pulse-kpi-value">{{fmtUSD 4950}}</div>
+            <div class="pulse-kpi-sub">via custom fmtUSD</div>
+          </div>
+          <div class="pulse-kpi">
+            <div class="pulse-kpi-label">Theme Token</div>
+            <div class="pulse-kpi-value" style="font-size:1.1rem;"><code>{{.Palette.Accent}}</code></div>
+            <div class="pulse-kpi-sub">Light &amp; Dark ready</div>
+          </div>
+        </div>
+        {{else if eq .Tab "sla"}}
+        <table class="table is-fullwidth is-size-7 pulse-table">
+          <thead><tr><th>Service</th><th>Health</th><th>Progress</th><th>Latency</th><th class="has-text-right">Spend</th></tr></thead>
+          <tbody>
+            {{range .Services}}
+            <tr>
+              <td class="has-text-weight-semibold">{{.Name}}</td>
+              <td><span class="tag {{badgeTone .Health}} is-light">{{.Health}}%</span></td>
+              <td style="width:35%;"><progress class="progress is-small {{badgeTone .Health}}" value="{{clampPct .Health}}" max="100">{{.Health}}%</progress></td>
+              <td>{{.Latency}}</td>
+              <td class="has-text-right">{{fmtUSD .Spend}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+        {{else}}
+        <details class="box p-3 mb-2" open style="background:var(--pulse-surface-alt); border:1px solid var(--pulse-border); box-shadow:none;">
+          <summary class="has-text-weight-semibold is-size-7" style="cursor:pointer;">Custom render.TemplateRenderer FuncMap</summary>
+          <p class="is-size-7 has-text-grey mt-2">This demo registers <code>fmtUSD</code>, <code>badgeTone</code>, and <code>clampPct</code> on top of <code>render.DefaultFuncMap()</code>.</p>
+        </details>
+        <details class="box p-3 mb-0" style="background:var(--pulse-surface-alt); border:1px solid var(--pulse-border); box-shadow:none;">
+          <summary class="has-text-weight-semibold is-size-7" style="cursor:pointer;">Zero-JS CSS Custom Properties</summary>
+          <p class="is-size-7 has-text-grey mt-2">Accent palettes override <code>--pulse-accent</code>, <code>--pulse-accent-soft</code>, and <code>--pulse-accent-hover</code> cleanly in both Light and Dark themes.</p>
+        </details>
+        {{end}}
+      </div>
+    </div>
+
+    {{if eq .Layout "split"}}
+    <div class="column is-6">
+      <div class="pulse-card {{if .Compact}}p-3{{end}}">
+        <div class="pulse-card-title mb-3">Secondary Split Pane (Live Service Feed)</div>
+        {{range .Services}}
+        <div class="is-flex is-justify-content-space-between is-align-items-center py-2" style="border-bottom:1px solid var(--pulse-border);">
+          <div>
+            <strong class="is-size-7">{{.Name}}</strong>
+            <span class="is-size-7 has-text-grey ml-2">{{.Latency}}</span>
+          </div>
+          <span class="tag {{badgeTone .Health}} is-light">{{.Health}}% · {{fmtUSD .Spend}}</span>
+        </div>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+  </div>
+</div>
+{{end}}

@@ -1,0 +1,87 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Inputs, Validation &amp; Bookmarking Cookbook</h1>
+  <p class="is-size-7 has-text-grey">Every typed Pulse input primitive with server-side Go validation (try typing <code>BAD SLUG!</code> or <code>9999</code> seats), atomic batch updates via <code>/_pulse/inputs</code>, and live URL bookmarking.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-5">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Live Individual Inputs</span>
+        <span class="pulse-pill">HTTP 422 Validation</span>
+      </div>
+
+      <div class="pulse-control-group">
+        <label class="pulse-control-label" for="in-slug">Project Slug <code>StringInput</code></label>
+        <input id="in-slug" class="input is-small mt-1" type="text" name="project_slug" value="{{.Inputs.project_slug}}"
+          hx-post="{{.BasePath}}/_pulse/input/project_slug" hx-trigger="input changed delay:200ms" hx-swap="none">
+        <div id="error-project_slug"></div>
+      </div>
+
+      <div class="pulse-control-group">
+        <label class="pulse-control-label" for="in-team">Team Size <code>IntInput (1..500)</code></label>
+        <input id="in-team" class="input is-small mt-1" type="number" name="team_size" value="{{.Inputs.team_size}}"
+          hx-post="{{.BasePath}}/_pulse/input/team_size" hx-trigger="input changed delay:150ms" hx-swap="none">
+        <div id="error-team_size"></div>
+      </div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="in-budget">Monthly Budget ($k) <code>FloatInput</code></label>
+          <span class="pulse-control-value">${{printf "%.1f" .Inputs.budget_k}}k</span>
+        </div>
+        <input id="in-budget" class="pulse-range" type="range" name="budget_k" min="5" max="1000" step="2.5" value="{{.Inputs.budget_k}}"
+          hx-post="{{.BasePath}}/_pulse/input/budget_k" hx-trigger="input changed delay:80ms" hx-swap="none">
+        <div id="error-budget_k"></div>
+      </div>
+
+      <div class="pulse-control-group">
+        <label class="pulse-control-label" for="in-region">Primary Region <code>SelectInput</code></label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select id="in-region" name="region" hx-post="{{.BasePath}}/_pulse/input/region" hx-trigger="change" hx-swap="none">
+            <option value="us-east" {{if eq .Inputs.region "us-east"}}selected{{end}}>US East (1.00×)</option>
+            <option value="eu-central" {{if eq .Inputs.region "eu-central"}}selected{{end}}>EU Central (1.08×)</option>
+            <option value="ap-south" {{if eq .Inputs.region "ap-south"}}selected{{end}}>AP South (1.12×)</option>
+          </select>
+        </div>
+        <div id="error-region"></div>
+      </div>
+
+      <label class="checkbox is-size-7">
+        <input type="checkbox" name="soc2" value="true" {{if .Inputs.soc2}}checked{{end}}
+          hx-post="{{.BasePath}}/_pulse/input/soc2" hx-trigger="change" hx-swap="none">
+        SOC 2 Dedicated Isolation (<code>BoolInput</code>, +$25/seat)
+      </label>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-title mb-3">Atomic Batch Preset (<code>POST /_pulse/inputs</code>)</div>
+      <p class="is-size-7 has-text-grey mb-3">Submit all 5 fields simultaneously inside a single reactive epoch.</p>
+      <div class="buttons are-small">
+        <form hx-post="{{.BasePath}}/_pulse/inputs" hx-swap="none" class="mr-2">
+          <input type="hidden" name="project_slug" value="startup-mvp">
+          <input type="hidden" name="team_size" value="6">
+          <input type="hidden" name="budget_k" value="15">
+          <input type="hidden" name="region" value="us-east">
+          <input type="hidden" name="soc2" value="false">
+          <button type="submit" class="button is-small is-info is-light">Apply Startup Preset</button>
+        </form>
+        <form hx-post="{{.BasePath}}/_pulse/inputs" hx-swap="none">
+          <input type="hidden" name="project_slug" value="global-bank-core">
+          <input type="hidden" name="team_size" value="250">
+          <input type="hidden" name="budget_k" value="40">
+          <input type="hidden" name="region" value="eu-central">
+          <input type="hidden" name="soc2" value="true">
+          <button type="submit" class="button is-small is-primary is-light">Apply Enterprise Preset</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="column is-7">
+    <div id="summary_panel" class="mb-4">{{template "summary_panel" .Outputs.summary_panel}}</div>
+    <div id="bookmark_panel">{{template "bookmark_panel" .Outputs.bookmark_panel}}</div>
+  </div>
+</div>
+{{end}}

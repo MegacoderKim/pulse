@@ -1,0 +1,76 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">HTMX Patterns Cookbook</h1>
+  <p class="is-size-7 has-text-grey">Zero-build-step interactive UI patterns using <code>pulse/htmx</code>: cascading selectors, inline table editing with 422 validation, server-rendered modals, <code>HX-Trigger</code> JSON toasts, and <code>beforeend</code> stream appends.</p>
+</div>
+
+<div id="custom-toast-host"></div>
+<div id="modal-host"></div>
+
+<div class="columns">
+  <div class="column is-5">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">1. Cascading Dependent Controls</span>
+        <span class="pulse-pill">Reactive OOB</span>
+      </div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Cloud Provider</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="provider" hx-post="{{.BasePath}}/_pulse/input/provider" hx-trigger="change" hx-swap="none">
+            <option value="hetzner" {{if eq .Inputs.provider "hetzner"}}selected{{end}}>Hetzner Cloud</option>
+            <option value="aws" {{if eq .Inputs.provider "aws"}}selected{{end}}>Amazon Web Services</option>
+            <option value="gcp" {{if eq .Inputs.provider "gcp"}}selected{{end}}>Google Cloud Platform</option>
+          </select>
+        </div>
+      </div>
+      <div id="cascading_panel">{{template "cascading_panel" .Outputs.cascading_panel}}</div>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">2. Server Modal &amp; Append Stream</span>
+        <button type="button" class="button is-small is-primary is-light"
+          hx-get="{{.BasePath}}/modal/inspect" hx-target="#modal-host" hx-swap="innerHTML">
+          Open Modal
+        </button>
+      </div>
+      <form class="field has-addons mb-3" hx-post="{{.BasePath}}/log/append" hx-target="#append-log-list" hx-swap="beforeend">
+        <div class="control is-expanded">
+          <input class="input is-small" type="text" name="note" placeholder="Deployment note to append…">
+        </div>
+        <div class="control">
+          <button type="submit" class="button is-small is-info">Append</button>
+        </div>
+      </form>
+      <ul id="append-log-list" style="max-height:170px; overflow-y:auto;">
+        <li class="is-size-7 has-text-grey py-1">Submit a note above to test <code>HX-Reswap: beforeend</code>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="column is-7">
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">3. Inline Table Row Editing (<code>outerHTML</code> + HTTP 422)</span>
+        <span class="pulse-pill pulse-pill-muted">Click Edit on any row</span>
+      </div>
+      <div id="flags_table">{{template "flags_table" .Outputs.flags_table}}</div>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts_extra"}}
+<script nonce="{{.CSPNonce}}">
+  document.body.addEventListener("demo:toast", function(evt) {
+    var d = evt.detail || {};
+    var host = document.getElementById("custom-toast-host");
+    if (!host) return;
+    var box = document.createElement("div");
+    box.className = "notification " + (d.level || "is-info") + " is-light py-2 px-4 mb-3 is-size-7";
+    box.textContent = d.message || "Updated";
+    host.replaceChildren(box);
+  });
+</script>
+{{end}}
