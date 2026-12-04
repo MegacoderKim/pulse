@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           TMP_DIR="$(mktemp -d)"
-          trap 'rm -rf "$TMP_DIR"' EXIT
+          trap 'chmod -R u+w "$TMP_DIR" 2>/dev/null || true; rm -rf "$TMP_DIR"' EXIT
 
           # 1. Verify released module flow without --pulse-dir.
           go build -o "$TMP_DIR/pulse" ./cmd/pulse
@@ -72,31 +72,46 @@ jobs:
             exit 1
           )
 
-          # 2. Verify an untagged candidate version bump via a temporary file:// Go module proxy.
+          # 2. Verify an actual `go install ...@latest` against a temporary file:// Go module proxy
+          # serving ONLY an untagged candidate version (zero ldflags injection).
           CANDIDATE_VER="v0.99.0-rc.1"
           PROXY_DIR="$TMP_DIR/goproxy"
           MOD_DIR="$PROXY_DIR/github.com/!megacoder!kim/pulse/@v"
-          mkdir -p "$MOD_DIR"
+          mkdir -p "$MOD_DIR" "$TMP_DIR/bin" "$TMP_DIR/modcache"
           cp go.mod "$MOD_DIR/${CANDIDATE_VER}.mod"
           printf '{"Version":"%s","Time":"2026-12-04T00:00:00Z"}\n' "$CANDIDATE_VER" > "$MOD_DIR/${CANDIDATE_VER}.info"
           printf '%s\n' "$CANDIDATE_VER" > "$MOD_DIR/list"
           git archive --format=zip --prefix="github.com/MegacoderKim/pulse@${CANDIDATE_VER}/" HEAD > "$MOD_DIR/${CANDIDATE_VER}.zip"
 
-          go build -ldflags="-X main.version=${CANDIDATE_VER#v} -X main.defaultModuleVersion=${CANDIDATE_VER}" \
-            -o "$TMP_DIR/pulse-candidate" ./cmd/pulse
           (
             DEV_PID=""
             trap 'if [ -n "$DEV_PID" ]; then kill -TERM "$DEV_PID" 2>/dev/null || true; wait "$DEV_PID" 2>/dev/null || true; fi' EXIT
             cd "$TMP_DIR"
-            ./pulse-candidate new candidate-app
+            GOMODCACHE="$TMP_DIR/modcache" GOBIN="$TMP_DIR/bin" GOPROXY="file://${PROXY_DIR}" GOSUMDB=off \
+              go install github.com/MegacoderKim/pulse/cmd/pulse@latest
+
+            GOT_VER="$("$TMP_DIR/bin/pulse" version)"
+            echo "Installed CLI reported: $GOT_VER"
+            if [ "$GOT_VER" != "pulse ${CANDIDATE_VER}" ]; then
+              echo "expected 'pulse ${CANDIDATE_VER}', got '$GOT_VER'"
+              exit 1
+            fi
+
+            "$TMP_DIR/bin/pulse" new candidate-app
+            if ! grep -q "require github.com/MegacoderKim/pulse ${CANDIDATE_VER}" candidate-app/go.mod; then
+              echo "candidate-app/go.mod did not require ${CANDIDATE_VER}:"
+              cat candidate-app/go.mod
+              exit 1
+            fi
+
             cd candidate-app
-            GOPROXY="file://${PROXY_DIR}" GOSUMDB=off go mod tidy
-            GOPROXY="file://${PROXY_DIR}" GOSUMDB=off ../pulse-candidate dev --addr 127.0.0.1:18090 &
+            GOMODCACHE="$TMP_DIR/modcache" GOPROXY="file://${PROXY_DIR}" GOSUMDB=off go mod tidy
+            GOMODCACHE="$TMP_DIR/modcache" GOPROXY="file://${PROXY_DIR}" GOSUMDB=off "$TMP_DIR/bin/pulse" dev --addr 127.0.0.1:18090 &
             DEV_PID=$!
             for i in $(seq 1 40); do
               STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18090/healthz || true)
               if [ "$STATUS" = "200" ]; then
-                echo "candidate-app (${CANDIDATE_VER}) /healthz returned HTTP 200"
+                echo "candidate-app (${CANDIDATE_VER} via go install@latest) /healthz returned HTTP 200"
                 exit 0
               fi
               sleep 0.5

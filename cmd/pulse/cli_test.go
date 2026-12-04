@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,8 @@ func TestRunNewValidationAndScaffolding(t *testing.T) {
 		t.Fatal(err)
 	}
 	relMod := string(relModBytes)
-	wantReq := "require github.com/MegacoderKim/pulse " + defaultModuleVersion
+	_, wantModVer := effectiveVersions()
+	wantReq := "require github.com/MegacoderKim/pulse " + wantModVer
 	if !strings.Contains(relMod, wantReq) || strings.Contains(relMod, "replace ") {
 		t.Fatalf("expected released go.mod with %q and no replace, got:\n%s", wantReq, relMod)
 	}
@@ -99,6 +101,67 @@ func TestRunNewValidationAndScaffolding(t *testing.T) {
 	}
 	if err := runNew([]string{"badver-app", "--pulse-version", "0.5.0"}); err == nil {
 		t.Fatalf("expected error for --pulse-version missing leading 'v'")
+	}
+}
+
+func TestResolveVersionsFromBuildInfoAndFallbacks(t *testing.T) {
+	cases := []struct {
+		name      string
+		mainVer   string
+		ldVer     string
+		ldModVer  string
+		wantCLI   string
+		wantMod   string
+	}{
+		{
+			name:    "tagged pre-release go install",
+			mainVer: "v0.99.0-rc.1",
+			wantCLI: "0.99.0-rc.1",
+			wantMod: "v0.99.0-rc.1",
+		},
+		{
+			name:    "tagged release go install",
+			mainVer: "v0.5.0",
+			wantCLI: "0.5.0",
+			wantMod: "v0.5.0",
+		},
+		{
+			name:    "local devel build falls back to published tag",
+			mainVer: "(devel)",
+			wantCLI: fallbackCLIVersion,
+			wantMod: fallbackModuleVersion,
+		},
+		{
+			name:    "pseudo-version falls back to published tag",
+			mainVer: "v0.4.1-0.20261204081800-abcdef123456",
+			wantCLI: fallbackCLIVersion,
+			wantMod: fallbackModuleVersion,
+		},
+		{
+			name:    "dirty tagged build falls back to published tag",
+			mainVer: "v0.5.0+dirty",
+			wantCLI: fallbackCLIVersion,
+			wantMod: fallbackModuleVersion,
+		},
+		{
+			name:     "explicit ldflags override build info",
+			mainVer:  "(devel)",
+			ldVer:    "0.6.0",
+			ldModVer: "v0.6.0",
+			wantCLI:  "0.6.0",
+			wantMod:  "v0.6.0",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bi := &debug.BuildInfo{Main: debug.Module{Version: tc.mainVer}}
+			gotCLI, gotMod := resolveVersions(bi, tc.ldVer, tc.ldModVer)
+			if gotCLI != tc.wantCLI || gotMod != tc.wantMod {
+				t.Fatalf("resolveVersions(%q, %q, %q) = (%q, %q), want (%q, %q)",
+					tc.mainVer, tc.ldVer, tc.ldModVer, gotCLI, gotMod, tc.wantCLI, tc.wantMod)
+			}
+		})
 	}
 }
 

@@ -57,7 +57,7 @@ func runNew(args []string) error {
 
 	reqVersion := strings.TrimSpace(*pulseVersion)
 	if reqVersion == "" {
-		reqVersion = defaultModuleVersion
+		_, reqVersion = effectiveVersions()
 	}
 	if !strings.HasPrefix(reqVersion, "v") {
 		return fmt.Errorf("invalid --pulse-version %q: must start with 'v'", reqVersion)

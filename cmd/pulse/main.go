@@ -8,16 +8,63 @@ package main
 import (
 	"fmt"
 	"os"
+	"regexp"
+	"runtime/debug"
+	"strings"
 )
 
-// version and defaultModuleVersion can be overridden at release build time via
-// -ldflags "-X main.version=... -X main.defaultModuleVersion=...". Keeping
-// defaultModuleVersion pinned to the latest published module tag ensures
-// development version bumps don't break `pulse new` before a new tag is published.
-var (
-	version              = "0.4.0"
-	defaultModuleVersion = "v0.4.0"
+const (
+	// fallbackCLIVersion and fallbackModuleVersion keep local/development builds
+	// (where Go build info reports "(devel)" or a pseudo-version) pointed at the
+	// latest published module tag so `pulse new` works before a new tag ships.
+	fallbackCLIVersion    = "0.4.0"
+	fallbackModuleVersion = "v0.4.0"
 )
+
+// version and defaultModuleVersion may optionally be injected at release build
+// time via -ldflags "-X main.version=... -X main.defaultModuleVersion=...".
+// When empty (such as `go install github.com/MegacoderKim/pulse/cmd/pulse@latest`),
+// effectiveVersions resolves the tag automatically from Go's embedded build info.
+var (
+	version              = ""
+	defaultModuleVersion = ""
+)
+
+var pseudoVersionRe = regexp.MustCompile(`(?:^|[-.])\d{14}-[0-9a-f]{12,}$`)
+
+func isTaggedModuleVersion(v string) bool {
+	v = strings.TrimSpace(v)
+	if !strings.HasPrefix(v, "v") || v == "(devel)" || strings.Contains(v, "+dirty") {
+		return false
+	}
+	return !pseudoVersionRe.MatchString(v)
+}
+
+func resolveVersions(bi *debug.BuildInfo, ldVersion, ldModuleVersion string) (cliVer, modVer string) {
+	cliVer = strings.TrimSpace(ldVersion)
+	modVer = strings.TrimSpace(ldModuleVersion)
+
+	if bi != nil && isTaggedModuleVersion(bi.Main.Version) {
+		if cliVer == "" {
+			cliVer = strings.TrimPrefix(bi.Main.Version, "v")
+		}
+		if modVer == "" {
+			modVer = bi.Main.Version
+		}
+	}
+	if cliVer == "" {
+		cliVer = fallbackCLIVersion
+	}
+	if modVer == "" {
+		modVer = fallbackModuleVersion
+	}
+	return cliVer, modVer
+}
+
+func effectiveVersions() (cliVer, modVer string) {
+	bi, _ := debug.ReadBuildInfo()
+	return resolveVersions(bi, version, defaultModuleVersion)
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -36,7 +83,8 @@ func main() {
 	case "mcp":
 		err = runMCP(os.Args[2:])
 	case "version", "-v", "--version":
-		fmt.Printf("pulse v%s\n", version)
+		cliVer, _ := effectiveVersions()
+		fmt.Printf("pulse v%s\n", cliVer)
 		return
 	case "help", "-h", "--help":
 		printUsage()
