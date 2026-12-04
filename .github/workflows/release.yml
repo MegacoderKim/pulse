@@ -35,6 +35,10 @@ jobs:
               -o "dist/pulse_${GOOS}_${GOARCH}${EXT}" ./cmd/pulse
             CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags="-s -w" \
               -o "dist/pulse-population_${GOOS}_${GOARCH}${EXT}" ./examples/population
+            CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags="-s -w" \
+              -o "dist/pulse-incident-console_${GOOS}_${GOARCH}${EXT}" ./examples/incident-console
+            (cd adapters/postgres && CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags="-s -w" \
+              -o "../../dist/pulse-incident-console-pg_${GOOS}_${GOARCH}${EXT}" ./cmd/incident-console)
           done
           (cd dist && sha256sum * > checksums.txt)
 

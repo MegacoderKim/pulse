@@ -330,7 +330,7 @@ func BuildApp(cfg Config) (*app.App, error) {
 
 	a := app.New(app.Config{
 		Name:           "Pulse — Incident Ops Console",
-		Version:        "0.4.0",
+		Version:        "0.5.0",
 		Description:    "Internal operations console with role-guarded Server Actions, transactional audit persistence, bounded pagination, and namespaced multi-region SLA modules.",
 		Renderer:       renderer,
 		SessionStore:   cfg.SessionStore,
