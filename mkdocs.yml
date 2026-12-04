@@ -1,6 +1,6 @@
 site_name: Pulse
 site_url: https://megacoderkim.github.io/pulse/
-site_description: Build live, reactive web apps and internal tools entirely in Go — one static binary, zero JavaScript build pipeline, and zero third-party Go dependencies.
+site_description: Turn Go into live dashboards, internal tools, and interactive microsites — one static binary, zero JavaScript build pipeline, and zero vendor lock-in.
 site_author: Harrison Kimani
 repo_name: MegacoderKim/pulse
 repo_url: https://github.com/MegacoderKim/pulse
