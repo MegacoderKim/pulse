@@ -6,12 +6,16 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/MegacoderKim/pulse/examples/incident-console/console"
+	"github.com/MegacoderKim/pulse/examples/incident-console/store"
 )
 
 func TestIncidentConsoleRBACActionsEventBusAndNamespaces(t *testing.T) {
-	a, err := buildApp(false)
+	repo := store.NewMemoryStore()
+	a, err := console.BuildApp(console.Config{DevMode: false, Store: repo, PageSize: 5})
 	if err != nil {
-		t.Fatalf("buildApp: %v", err)
+		t.Fatalf("BuildApp: %v", err)
 	}
 	defer a.Close()
 
@@ -20,6 +24,9 @@ func TestIncidentConsoleRBACActionsEventBusAndNamespaces(t *testing.T) {
 	h.ServeHTTP(initRec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if initRec.Code != http.StatusOK || !strings.Contains(initRec.Body.String(), "INC-101") {
 		t.Fatalf("GET / failed: %d", initRec.Code)
+	}
+	if !strings.Contains(initRec.Body.String(), "Page 1 of 2") {
+		t.Fatalf("expected bounded pagination indicator 'Page 1 of 2'")
 	}
 	cookie := initRec.Result().Cookies()[0]
 
@@ -36,7 +43,7 @@ func TestIncidentConsoleRBACActionsEventBusAndNamespaces(t *testing.T) {
 		t.Fatalf("viewer ack expected 403, got %d", rec403.Code)
 	}
 
-	// 2. Operator role can ack -> updates incident table + publishes EventBus audit log.
+	// 2. Operator role can ack -> updates incident table + commits durable audit log.
 	reqAck := httptest.NewRequest(http.MethodPost, "/_pulse/action/ack_incident", strings.NewReader(form.Encode()))
 	reqAck.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqAck.Header.Set("HX-Request", "true")
@@ -73,7 +80,18 @@ func TestIncidentConsoleRBACActionsEventBusAndNamespaces(t *testing.T) {
 		t.Fatalf("admin resolve failed: %d %s", recResAdm.Code, recResAdm.Body.String())
 	}
 
-	// 4. Updating us_east__target updates ONLY us_east__budget, NOT eu_west__budget!
+	// 4. Bounded pagination navigates cleanly to page 2 (INC-106).
+	pageReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/page", strings.NewReader("page=2"))
+	pageReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	pageReq.Header.Set("HX-Request", "true")
+	pageReq.AddCookie(cookie)
+	pageRec := httptest.NewRecorder()
+	h.ServeHTTP(pageRec, pageReq)
+	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), "INC-106") || !strings.Contains(pageRec.Body.String(), "Page 2 of 2") {
+		t.Fatalf("pagination to page 2 failed: %d %s", pageRec.Code, pageRec.Body.String())
+	}
+
+	// 5. Updating us_east__target updates ONLY us_east__budget, NOT eu_west__budget!
 	nsReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/us_east__target", strings.NewReader("us_east__target=99.0"))
 	nsReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	nsReq.Header.Set("HX-Request", "true")
@@ -84,5 +102,20 @@ func TestIncidentConsoleRBACActionsEventBusAndNamespaces(t *testing.T) {
 		!strings.Contains(nsRec.Body.String(), `id="us_east__budget"`) ||
 		strings.Contains(nsRec.Body.String(), `id="eu_west__budget"`) {
 		t.Fatalf("namespace isolation failed: %d %s", nsRec.Code, nsRec.Body.String())
+	}
+
+	// 6. Restart survival: a fresh App instance using the same repository still renders committed incident & audit history.
+	a2, err := console.BuildApp(console.Config{DevMode: false, Store: repo, PageSize: 5})
+	if err != nil {
+		t.Fatalf("BuildApp restart: %v", err)
+	}
+	defer a2.Close()
+
+	restartRec := httptest.NewRecorder()
+	a2.Handler().ServeHTTP(restartRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if restartRec.Code != http.StatusOK ||
+		!strings.Contains(restartRec.Body.String(), "resolved") ||
+		!strings.Contains(restartRec.Body.String(), "incident.resolved") {
+		t.Fatalf("committed state did not survive app restart: %d", restartRec.Code)
 	}
 }

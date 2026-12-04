@@ -82,5 +82,41 @@ services:
       - "8000:8000"
     command: ["serve", "--dev-addr=0.0.0.0:8000"]
 
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulse-dev-password
+      POSTGRES_DB: pulse
+    volumes:
+      - pulse-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  incident-console-pg:
+    build:
+      context: .
+      dockerfile: adapters/postgres/Dockerfile
+    profiles: ["postgres"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://pulse:pulse-dev-password@postgres:5432/pulse?sslmode=disable
+      PULSE_COOKIE_SECRET: change-me-in-production-32-byte-secret
+      PULSE_DATA_DIR: /data/sessions
+    ports:
+      - "8086:8083"
+    volumes:
+      - pulse-pg-sessions:/data/sessions
+    restart: unless-stopped
+
 volumes:
   pulse-sessions:
+  pulse-pgdata:
+  pulse-pg-sessions:
