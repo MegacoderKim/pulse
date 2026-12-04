@@ -5,8 +5,11 @@ package console
 
 import (
 	"embed"
+	"errors"
 	"fmt"
+	"html/template"
 	"io/fs"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -26,6 +29,7 @@ var embeddedTemplates embed.FS
 // Config configures the Incident Console app instance.
 type Config struct {
 	DevMode       bool
+	AllowDemoAuth bool // Explicit local-development opt-in for demo role switcher cookie/header.
 	Store         store.Repository
 	PageSize      int
 	SessionStore  session.Store
@@ -33,9 +37,24 @@ type Config struct {
 	Authenticator app.Authenticator
 }
 
+// IncidentTableView wraps an IncidentPage with an optional read error so failed
+// refreshes keep filter state and surface an inline Retry action.
+type IncidentTableView struct {
+	store.IncidentPage
+	LoadError string
+}
+
+// AuditFeedView wraps committed audit records with an optional read error.
+type AuditFeedView struct {
+	Items     []store.AuditRecord
+	LoadError string
+}
+
 var (
 	InputSeverity = app.SelectInput("severity", "Severity Filter", "all", []string{"all", "SEV-1", "SEV-2", "SEV-3"})
-	InputPage     = app.IntInput("page", "Page", 1, app.IntRange(1, 1000))
+	// Keep page size strictly bounded (store.MaxPageSize) while allowing navigation
+	// across arbitrarily large incident tables (beyond page 1,000).
+	InputPage = app.IntInput("page", "Page", 1, app.IntRange(1, math.MaxInt32))
 )
 
 // RegionSLAModule is mounted twice using app.Namespace ("us_east" and "eu_west")
@@ -66,10 +85,12 @@ func (m *RegionSLAModule) Mount(a *app.App) error {
 }
 
 // IncidentModule mounts incident browsing (severity filter + bounded pagination),
-// role-guarded transactional Ack/Resolve actions, and durable audit history.
+// role-guarded transactional Ack/Resolve actions, manual Refresh/Retry, and
+// durable audit history.
 type IncidentModule struct {
-	repo     store.Repository
-	pageSize int
+	repo          store.Repository
+	pageSize      int
+	allowDemoAuth bool
 }
 
 func (m *IncidentModule) Name() string { return "incidents" }
@@ -81,15 +102,34 @@ func (m *IncidentModule) Mount(a *app.App) error {
 		page := app.Bind(rt, InputPage)
 
 		rt.Output("incident_table", "incident_table", func(r *reactive.ReadCtx) (any, error) {
-			return m.repo.List(r, store.ListFilter{
+			res, err := m.repo.List(r, store.ListFilter{
 				Severity: sev.Get(r),
 				Page:     page.Get(r),
 				PageSize: m.pageSize,
 			})
+			if err != nil {
+				return IncidentTableView{LoadError: err.Error()}, nil
+			}
+			return IncidentTableView{IncidentPage: res}, nil
 		})
 		rt.Output("audit_feed", "audit_feed", func(r *reactive.ReadCtx) (any, error) {
-			return m.repo.ListAudit(r, store.DefaultAuditLimit)
+			items, err := m.repo.ListAudit(r, store.DefaultAuditLimit)
+			if err != nil {
+				return AuditFeedView{LoadError: err.Error()}, nil
+			}
+			return AuditFeedView{Items: items}, nil
 		})
+	})
+
+	// Explicit Refresh action invalidates both incident_table and audit_feed for
+	// this session while preserving the operator's active severity filter & page.
+	a.RegisterAction(app.ActionDef{
+		Name:        "refresh_incidents",
+		Description: "Re-read committed incidents and audit history from the repository",
+		Handler: func(ac *app.ActionContext) error {
+			ac.Refresh("incident_table", "audit_feed")
+			return nil
+		},
 	})
 
 	// Typed Server Actions with Role Guards + atomic DB transaction + EventBus publishing.
@@ -141,34 +181,48 @@ func (m *IncidentModule) Mount(a *app.App) error {
 		},
 	})
 
-	// Demo role switcher cookie so local developers can test viewer vs operator vs admin guards live.
-	a.Handle("POST", "/demo-role", "Switch demo RBAC role cookie (viewer | operator | admin)", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		role := r.FormValue("role")
-		if role != "viewer" && role != "operator" && role != "admin" {
-			role = "operator"
-		}
-		_, _ = a.RotateSession(w, r)
-		http.SetCookie(w, &http.Cookie{
-			Name:     "pulse_demo_role",
-			Value:    role,
-			Path:     "/",
-			HttpOnly: true,
-			Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
-			SameSite: http.SameSiteLaxMode,
-		})
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-	}))
+	// Demo role switcher is mounted ONLY when AllowDemoAuth is explicitly opted in.
+	if m.allowDemoAuth {
+		a.Handle("POST", "/demo-role", "Switch demo RBAC role cookie (viewer | operator | admin)", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			role := r.FormValue("role")
+			if role != "viewer" && role != "operator" && role != "admin" {
+				role = "operator"
+			}
+			_, _ = a.RotateSession(w, r)
+			http.SetCookie(w, &http.Cookie{
+				Name:     "pulse_demo_role",
+				Value:    role,
+				Path:     "/",
+				HttpOnly: true,
+				Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+				SameSite: http.SameSiteLaxMode,
+			})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		}))
+	}
 	return nil
 }
 
 // BuildApp constructs a runnable Incident Ops Console app.
+// An Authenticator is required unless cfg.AllowDemoAuth is explicitly enabled
+// for local development.
 func BuildApp(cfg Config) (*app.App, error) {
+	if cfg.Authenticator == nil && !cfg.AllowDemoAuth {
+		return nil, errors.New("console: Authenticator is required (enable AllowDemoAuth only for local development)")
+	}
+
 	sub, err := fs.Sub(embeddedTemplates, "templates")
 	if err != nil {
 		return nil, err
 	}
-	renderer, err := render.NewTemplateRenderer(render.Config{FS: sub, Reload: cfg.DevMode})
+	renderer, err := render.NewTemplateRenderer(render.Config{
+		FS:     sub,
+		Reload: cfg.DevMode,
+		Funcs: template.FuncMap{
+			"allowDemoAuth": func() bool { return cfg.AllowDemoAuth },
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +237,7 @@ func BuildApp(cfg Config) (*app.App, error) {
 	}
 
 	auth := cfg.Authenticator
-	if auth == nil {
+	if auth == nil && cfg.AllowDemoAuth {
 		auth = func(r *http.Request) (*app.Principal, error) {
 			role := "operator"
 			if hdr := r.Header.Get("X-Pulse-Role"); hdr != "" {
@@ -209,7 +263,7 @@ func BuildApp(cfg Config) (*app.App, error) {
 	})
 
 	for _, mod := range []app.Module{
-		&IncidentModule{repo: repo, pageSize: pageSize},
+		&IncidentModule{repo: repo, pageSize: pageSize, allowDemoAuth: cfg.AllowDemoAuth},
 		&RegionSLAModule{ns: app.NewNamespace("us_east"), label: "US-East"},
 		&RegionSLAModule{ns: app.NewNamespace("eu_west"), label: "EU-West"},
 	} {

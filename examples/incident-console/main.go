@@ -1,9 +1,6 @@
-// Incident Ops Console — internal operations console built on Pulse with:
-//   - Pluggable store.Repository (in-memory default; PostgreSQL via adapters/postgres)
-//   - Bounded pagination & parameterized severity filtering
-//   - Role-guarded transactional Server Actions (ack_incident, resolve_incident)
-//   - Durable audit history + live EventBus notifications
-//   - Composable namespaced modules (US-East & EU-West SLA widgets)
+// Incident Ops Console — local demo entrypoint bound to loopback by default
+// with explicit demo role switching enabled for local RBAC testing.
+// For PostgreSQL-backed shared deployments, see adapters/postgres/cmd/incident-console.
 package main
 
 import (
@@ -19,13 +16,14 @@ import (
 
 func buildApp(devMode bool) (*app.App, error) {
 	return console.BuildApp(console.Config{
-		DevMode: devMode,
-		Store:   store.NewMemoryStore(),
+		DevMode:       devMode,
+		AllowDemoAuth: true,
+		Store:         store.NewMemoryStore(),
 	})
 }
 
 func main() {
-	addr := flag.String("addr", ":8083", "HTTP listen address")
+	addr := flag.String("addr", "127.0.0.1:8083", "HTTP listen address (loopback by default)")
 	dev := flag.Bool("dev", os.Getenv("PULSE_DEV") == "1", "Enable dev mode")
 	flag.Parse()
 

@@ -412,6 +412,11 @@ func (a *App) RotateSession(w http.ResponseWriter, r *http.Request) (string, err
 // resolveSession loads or creates a session snapshot, enforces Principal
 // ownership & fixation rotation, and returns a bounded-cache Runtime.
 func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, error) {
+	rt, _, err := a.resolveSessionState(w, r)
+	return rt, err
+}
+
+func (a *App) resolveSessionState(w http.ResponseWriter, r *http.Request) (*Runtime, bool, error) {
 	ctx := r.Context()
 	principal := PrincipalFromContext(ctx)
 	curPID := principalID(principal)
@@ -422,7 +427,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 	if err == nil && sid != "" {
 		snap, err = a.cfg.SessionStore.Load(ctx, sid)
 		if err != nil && !errors.Is(err, session.ErrNotFound) {
-			return nil, err
+			return nil, false, err
 		}
 		if snap != nil {
 			switch {
@@ -436,7 +441,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 				// Anonymous -> authenticated transition: rotate session ID to defeat fixation.
 				newID, rotErr := session.NewID()
 				if rotErr != nil {
-					return nil, rotErr
+					return nil, false, rotErr
 				}
 				_ = a.cfg.SessionStore.Delete(ctx, sid)
 				a.rtMu.Lock()
@@ -445,7 +450,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 				snap.ID = newID
 				snap.PrincipalID = curPID
 				if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
-					return nil, err
+					return nil, false, err
 				}
 				a.cfg.CookieCodec.WriteForRequest(w, r, snap.ID)
 			}
@@ -455,7 +460,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 	if snap == nil {
 		newID, err := session.NewID()
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		defaults := make(map[string]any, len(a.inputs))
 		for name, spec := range a.inputs {
@@ -467,7 +472,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 			Values:      defaults,
 		}
 		if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		a.cfg.CookieCodec.WriteForRequest(w, r, snap.ID)
 	}
@@ -478,7 +483,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 		entry.lastUsed = now
 		rt := entry.rt
 		a.rtMu.Unlock()
-		return rt, nil
+		return rt, true, nil
 	}
 	a.evictRuntimesLocked(now)
 	a.rtMu.Unlock()
@@ -491,11 +496,11 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 	defer a.rtMu.Unlock()
 	if entry, ok := a.runtimes[snap.ID]; ok {
 		entry.lastUsed = now
-		return entry.rt, nil
+		return entry.rt, true, nil
 	}
 	a.evictRuntimesLocked(now)
 	a.runtimes[snap.ID] = &cachedRuntime{rt: rt, lastUsed: now}
-	return rt, nil
+	return rt, false, nil
 }
 
 // evictRuntimesLocked enforces RuntimeIdleTTL and MaxActiveRuntimes LRU cap
@@ -593,13 +598,19 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), a.cfg.RequestTimeout)
 	defer cancel()
 
-	rt, err := a.resolveSession(w, r.WithContext(ctx))
+	rt, reused, err := a.resolveSessionState(w, r.WithContext(ctx))
 	if err != nil {
 		a.writeServerError(w, r, err)
 		return
 	}
 
 	rt.mu.Lock()
+	// Full-page reloads on an existing cached session invalidate memoized outputs
+	// so external data stores (such as PostgreSQL) are re-read cleanly instead of
+	// serving stale cached fragments.
+	if reused {
+		rt.Graph.InvalidateAll()
+	}
 	// Optional URL query-string bookmarking hydration (GET /?rate=3.5&horizon=40).
 	if a.cfg.BookmarkURL && len(r.URL.Query()) > 0 {
 		q := r.URL.Query()

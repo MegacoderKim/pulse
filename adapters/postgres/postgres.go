@@ -11,7 +11,8 @@ import (
 	"fmt"
 	"strings"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/MegacoderKim/pulse/examples/incident-console/store"
 )
@@ -20,14 +21,33 @@ import (
 // driver, applies Pulse's bounded pool configuration, and verifies connectivity
 // with PingContext.
 func Open(ctx context.Context, dsn string) (*sql.DB, error) {
+	return OpenWithSchema(ctx, dsn, "")
+}
+
+// OpenWithSchema opens a shared PostgreSQL connection pool whose connections
+// all run with search_path pinned to schema (when non-empty). Isolating tests
+// or tenants in a dedicated schema keeps pooled connections from touching
+// pre-existing tables in public.
+func OpenWithSchema(ctx context.Context, dsn, schema string) (*sql.DB, error) {
 	dsn = strings.TrimSpace(dsn)
 	if dsn == "" {
 		return nil, errors.New("postgres: empty DSN (set DATABASE_URL)")
 	}
-	db, err := sql.Open("pgx", dsn)
+	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("postgres: open pool: %w", err)
+		return nil, fmt.Errorf("postgres: parse DSN: %w", err)
 	}
+	schema = strings.TrimSpace(schema)
+	if schema != "" {
+		if !isSafeSchemaIdent(schema) {
+			return nil, fmt.Errorf("postgres: invalid schema identifier %q", schema)
+		}
+		if cfg.RuntimeParams == nil {
+			cfg.RuntimeParams = make(map[string]string)
+		}
+		cfg.RuntimeParams["search_path"] = schema
+	}
+	db := stdlib.OpenDB(*cfg)
 	store.ConfigurePool(db)
 	if err := db.PingContext(ctx); err != nil {
 		_ = db.Close()
@@ -39,7 +59,12 @@ func Open(ctx context.Context, dsn string) (*sql.DB, error) {
 // OpenIncidentStore opens a shared PostgreSQL pool, wraps it in an owned
 // store.SQLStore, and optionally initializes the schema and seed data.
 func OpenIncidentStore(ctx context.Context, dsn string, initSchema bool) (*store.SQLStore, error) {
-	db, err := Open(ctx, dsn)
+	return OpenIncidentStoreWithSchema(ctx, dsn, "", initSchema)
+}
+
+// OpenIncidentStoreWithSchema opens an isolated schema-scoped store.SQLStore.
+func OpenIncidentStoreWithSchema(ctx context.Context, dsn, schema string, initSchema bool) (*store.SQLStore, error) {
+	db, err := OpenWithSchema(ctx, dsn, schema)
 	if err != nil {
 		return nil, err
 	}
@@ -51,4 +76,21 @@ func OpenIncidentStore(ctx context.Context, dsn string, initSchema bool) (*store
 		}
 	}
 	return s, nil
+}
+
+func isSafeSchemaIdent(s string) bool {
+	if s == "" || len(s) > 63 {
+		return false
+	}
+	for i, r := range s {
+		isAlpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_'
+		isDigit := r >= '0' && r <= '9'
+		if i == 0 && !isAlpha {
+			return false
+		}
+		if !isAlpha && !isDigit {
+			return false
+		}
+	}
+	return true
 }

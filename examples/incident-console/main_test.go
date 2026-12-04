@@ -1,19 +1,29 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/MegacoderKim/pulse/examples/incident-console/console"
 	"github.com/MegacoderKim/pulse/examples/incident-console/store"
 )
 
+func TestIncidentConsoleRequiresAuthUnlessDemoOptIn(t *testing.T) {
+	if _, err := console.BuildApp(console.Config{Store: store.NewMemoryStore()}); err == nil {
+		t.Fatalf("expected error when neither Authenticator nor AllowDemoAuth is configured")
+	}
+}
+
 func TestIncidentConsoleRBACActionsEventBusAndNamespaces(t *testing.T) {
 	repo := store.NewMemoryStore()
-	a, err := console.BuildApp(console.Config{DevMode: false, Store: repo, PageSize: 5})
+	a, err := console.BuildApp(console.Config{DevMode: false, AllowDemoAuth: true, Store: repo, PageSize: 5})
 	if err != nil {
 		t.Fatalf("BuildApp: %v", err)
 	}
@@ -104,8 +114,8 @@ func TestIncidentConsoleRBACActionsEventBusAndNamespaces(t *testing.T) {
 		t.Fatalf("namespace isolation failed: %d %s", nsRec.Code, nsRec.Body.String())
 	}
 
-	// 6. Restart survival: a fresh App instance using the same repository still renders committed incident & audit history.
-	a2, err := console.BuildApp(console.Config{DevMode: false, Store: repo, PageSize: 5})
+	// 6. Restart survival: fresh App using same repo still renders committed incident & audit history.
+	a2, err := console.BuildApp(console.Config{DevMode: false, AllowDemoAuth: true, Store: repo, PageSize: 5})
 	if err != nil {
 		t.Fatalf("BuildApp restart: %v", err)
 	}
@@ -117,5 +127,194 @@ func TestIncidentConsoleRBACActionsEventBusAndNamespaces(t *testing.T) {
 		!strings.Contains(restartRec.Body.String(), "resolved") ||
 		!strings.Contains(restartRec.Body.String(), "incident.resolved") {
 		t.Fatalf("committed state did not survive app restart: %d", restartRec.Code)
+	}
+}
+
+// largeFakeRepo simulates >5,000 incidents to verify pagination beyond page 1,000.
+type largeFakeRepo struct {
+	total int
+}
+
+func (r *largeFakeRepo) Init(context.Context) error { return nil }
+func (r *largeFakeRepo) Close() error               { return nil }
+func (r *largeFakeRepo) List(_ context.Context, filter store.ListFilter) (store.IncidentPage, error) {
+	f := filter.Normalize()
+	totalPages := (r.total + f.PageSize - 1) / f.PageSize
+	page := f.Page
+	if page > totalPages {
+		page = totalPages
+	}
+	startIdx := (page-1)*f.PageSize + 1
+	endIdx := min(startIdx+f.PageSize-1, r.total)
+	items := make([]store.Incident, 0, endIdx-startIdx+1)
+	for i := startIdx; i <= endIdx; i++ {
+		items = append(items, store.Incident{
+			ID:       fmt.Sprintf("INC-%05d", i),
+			Title:    fmt.Sprintf("Incident #%d", i),
+			Region:   "us-east",
+			Severity: "SEV-2",
+			Status:   "open",
+			Owner:    "unassigned",
+		})
+	}
+	return store.IncidentPage{
+		Items:      items,
+		Total:      r.total,
+		Page:       page,
+		PageSize:   f.PageSize,
+		TotalPages: totalPages,
+		HasPrev:    page > 1,
+		HasNext:    page < totalPages,
+		PrevPage:   max(1, page-1),
+		NextPage:   min(totalPages, page+1),
+	}, nil
+}
+func (r *largeFakeRepo) UpdateStatusWithAudit(context.Context, string, string, string, string, string) (store.Incident, store.AuditRecord, error) {
+	return store.Incident{}, store.AuditRecord{}, store.ErrNotFound
+}
+func (r *largeFakeRepo) ListAudit(context.Context, int) ([]store.AuditRecord, error) { return nil, nil }
+
+func TestIncidentConsolePaginationBeyondPage1000(t *testing.T) {
+	a, err := console.BuildApp(console.Config{AllowDemoAuth: true, Store: &largeFakeRepo{total: 5012}, PageSize: 5})
+	if err != nil {
+		t.Fatalf("BuildApp: %v", err)
+	}
+	defer a.Close()
+
+	h := a.Handler()
+	initRec := httptest.NewRecorder()
+	h.ServeHTTP(initRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if initRec.Code != http.StatusOK || !strings.Contains(initRec.Body.String(), "Page 1 of 1003") {
+		t.Fatalf("expected Page 1 of 1003, got %d", initRec.Code)
+	}
+	cookie := initRec.Result().Cookies()[0]
+
+	// Navigate to page 1001 (records 5001..5005) — must succeed (200), not 422!
+	req := httptest.NewRequest(http.MethodPost, "/_pulse/input/page", strings.NewReader("page=1001"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), "INC-05001") ||
+		!strings.Contains(rec.Body.String(), "Page 1001 of 1003") {
+		t.Fatalf("expected page 1001 with INC-05001, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+type flakyRepo struct {
+	store.Repository
+	failReads atomic.Bool
+}
+
+func (f *flakyRepo) List(ctx context.Context, filter store.ListFilter) (store.IncidentPage, error) {
+	if f.failReads.Load() {
+		return store.IncidentPage{}, errors.New("temporary database outage")
+	}
+	return f.Repository.List(ctx, filter)
+}
+
+func (f *flakyRepo) ListAudit(ctx context.Context, limit int) ([]store.AuditRecord, error) {
+	if f.failReads.Load() {
+		return nil, errors.New("temporary database outage")
+	}
+	return f.Repository.ListAudit(ctx, limit)
+}
+
+func TestTwoSessionsReloadRefreshAndRetry(t *testing.T) {
+	repo := &flakyRepo{Repository: store.NewMemoryStore()}
+	a, err := console.BuildApp(console.Config{AllowDemoAuth: true, Store: repo, PageSize: 5})
+	if err != nil {
+		t.Fatalf("BuildApp: %v", err)
+	}
+	defer a.Close()
+
+	h := a.Handler()
+
+	// Warm Session A and Session B simultaneously.
+	recA0 := httptest.NewRecorder()
+	h.ServeHTTP(recA0, httptest.NewRequest(http.MethodGet, "/", nil))
+	cookieA := recA0.Result().Cookies()[0]
+
+	recB0 := httptest.NewRecorder()
+	h.ServeHTTP(recB0, httptest.NewRequest(http.MethodGet, "/", nil))
+	cookieB := recB0.Result().Cookies()[0]
+
+	// Session B filters to SEV-1 (must be preserved across refresh!).
+	sevReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/severity", strings.NewReader("severity=SEV-1"))
+	sevReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	sevReq.Header.Set("HX-Request", "true")
+	sevReq.AddCookie(cookieB)
+	h.ServeHTTP(httptest.NewRecorder(), sevReq)
+
+	// Session A acknowledges INC-101.
+	ackReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/ack_incident", strings.NewReader("id=INC-101"))
+	ackReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ackReq.Header.Set("HX-Request", "true")
+	ackReq.Header.Set("X-Pulse-Role", "operator")
+	ackReq.AddCookie(cookieA)
+	ackRec := httptest.NewRecorder()
+	h.ServeHTTP(ackRec, ackReq)
+	if ackRec.Code != http.StatusOK {
+		t.Fatalf("Session A ack failed: %d", ackRec.Code)
+	}
+
+	// 1. Session B clicks Refresh -> sees updated status/owner/audit AND keeps SEV-1 filter (INC-102 absent).
+	refReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/refresh_incidents", nil)
+	refReq.Header.Set("HX-Request", "true")
+	refReq.AddCookie(cookieB)
+	refRec := httptest.NewRecorder()
+	h.ServeHTTP(refRec, refReq)
+	bodyRef := refRec.Body.String()
+	if refRec.Code != http.StatusOK ||
+		!strings.Contains(bodyRef, "acked") ||
+		!strings.Contains(bodyRef, "Harrison (operator)") ||
+		!strings.Contains(bodyRef, "incident.acked") ||
+		strings.Contains(bodyRef, "INC-102") {
+		t.Fatalf("Session B Refresh failed to show fresh filtered state:\n%s", bodyRef)
+	}
+
+	// 2. Session C warms up before an update, then reloads GET / -> sees fresh state without stale cache!
+	recC0 := httptest.NewRecorder()
+	h.ServeHTTP(recC0, httptest.NewRequest(http.MethodGet, "/", nil))
+	cookieC := recC0.Result().Cookies()[0]
+
+	resReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/resolve_incident", strings.NewReader("id=INC-101"))
+	resReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resReq.Header.Set("HX-Request", "true")
+	resReq.Header.Set("X-Pulse-Role", "admin")
+	resReq.AddCookie(cookieA)
+	h.ServeHTTP(httptest.NewRecorder(), resReq)
+
+	reloadReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	reloadReq.AddCookie(cookieC)
+	reloadRec := httptest.NewRecorder()
+	h.ServeHTTP(reloadRec, reloadReq)
+	if reloadRec.Code != http.StatusOK ||
+		!strings.Contains(reloadRec.Body.String(), "resolved") ||
+		!strings.Contains(reloadRec.Body.String(), "incident.resolved") {
+		t.Fatalf("Session C GET / reload returned stale cached data:\n%s", reloadRec.Body.String())
+	}
+
+	// 3. Simulated read failure shows inline Retry button; Retry recovers cleanly.
+	repo.failReads.Store(true)
+	failRef := httptest.NewRequest(http.MethodPost, "/_pulse/action/refresh_incidents", nil)
+	failRef.Header.Set("HX-Request", "true")
+	failRef.AddCookie(cookieB)
+	failRec := httptest.NewRecorder()
+	h.ServeHTTP(failRec, failRef)
+	if failRec.Code != http.StatusOK || !strings.Contains(failRec.Body.String(), "temporary database outage") || !strings.Contains(failRec.Body.String(), "Retry") {
+		t.Fatalf("expected inline error + Retry on read failure, got %d: %s", failRec.Code, failRec.Body.String())
+	}
+
+	repo.failReads.Store(false)
+	retryRef := httptest.NewRequest(http.MethodPost, "/_pulse/action/refresh_incidents", nil)
+	retryRef.Header.Set("HX-Request", "true")
+	retryRef.AddCookie(cookieB)
+	retryRec := httptest.NewRecorder()
+	h.ServeHTTP(retryRec, retryRef)
+	if retryRec.Code != http.StatusOK || !strings.Contains(retryRec.Body.String(), "INC-101") || !strings.Contains(retryRec.Body.String(), "incident.resolved") {
+		t.Fatalf("Retry failed to recover: %d %s", retryRec.Code, retryRec.Body.String())
 	}
 }

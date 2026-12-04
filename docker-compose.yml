@@ -108,10 +108,15 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://pulse:pulse-dev-password@postgres:5432/pulse?sslmode=disable
-      PULSE_COOKIE_SECRET: change-me-in-production-32-byte-secret
+      # Required deployment-specific signing key (generate via: openssl rand -hex 32)
+      PULSE_COOKIE_SECRET: ${PULSE_COOKIE_SECRET:?Set PULSE_COOKIE_SECRET (e.g. openssl rand -hex 32)}
+      # Local loopback demo only: do NOT enable PULSE_ALLOW_DEMO_AUTH in shared deployments.
+      PULSE_ALLOW_DEMO_AUTH: "1"
+      PULSE_ALLOW_NON_LOOPBACK_DEMO: "1"
       PULSE_DATA_DIR: /data/sessions
     ports:
-      - "8086:8083"
+      # Bound strictly to host loopback by default so demo auth is never exposed on LAN/public interfaces.
+      - "127.0.0.1:8086:8083"
     volumes:
       - pulse-pg-sessions:/data/sessions
     restart: unless-stopped

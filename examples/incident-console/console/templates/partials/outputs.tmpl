@@ -7,6 +7,12 @@
 {{end}}
 
 {{define "incident_table"}}
+{{if .LoadError}}
+<div class="notification is-danger is-light is-size-7 mb-0">
+  <p class="mb-2"><strong>Failed to load incidents:</strong> {{.LoadError}}</p>
+  <button type="button" class="button is-small is-danger is-light" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">Retry</button>
+</div>
+{{else}}
 <div class="table-container mb-3">
   <table class="table is-fullwidth is-hoverable is-narrow pulse-table mb-0">
     <thead>
@@ -42,13 +48,19 @@
   </div>
 </div>
 {{end}}
+{{end}}
 
 {{define "audit_feed"}}
-{{if not .}}
+{{if .LoadError}}
+<div class="notification is-danger is-light is-size-7 mb-0">
+  <p class="mb-2"><strong>Failed to load audit history:</strong> {{.LoadError}}</p>
+  <button type="button" class="button is-small is-danger is-light" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">Retry</button>
+</div>
+{{else if not .Items}}
 <p class="is-size-7 has-text-grey">No committed audit records yet. Acknowledge or resolve an incident to record a transactional entry.</p>
 {{else}}
 <ul>
-  {{range .}}
+  {{range .Items}}
   <li class="is-size-7 mb-2">
     <span class="tag is-light mr-1">{{.Topic}}</span>
     <span>{{.Payload}}</span>

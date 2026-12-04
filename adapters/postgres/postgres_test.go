@@ -2,7 +2,10 @@ package postgres_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,35 +28,72 @@ func requireTestDSN(t *testing.T) string {
 	return dsn
 }
 
-func resetTables(t *testing.T, s *store.SQLStore) {
+func randomTestSchema(t *testing.T) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if _, err := s.DB().ExecContext(ctx, `DROP TABLE IF EXISTS incident_audit_logs; DROP TABLE IF EXISTS incidents;`); err != nil {
-		t.Fatalf("reset tables: %v", err)
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatalf("rand schema: %v", err)
 	}
-	if err := s.Init(ctx); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
+	return "pulse_test_" + hex.EncodeToString(b[:])
 }
 
-func TestOpenRejectsEmptyDSN(t *testing.T) {
+func TestOpenRejectsEmptyDSNAndInvalidSchema(t *testing.T) {
 	if _, err := postgres.Open(context.Background(), ""); err == nil {
 		t.Fatalf("expected error on empty DSN")
 	}
+	if _, err := postgres.OpenWithSchema(context.Background(), "postgres://localhost/db", "bad; DROP TABLE users"); err == nil {
+		t.Fatalf("expected error on unsafe schema identifier")
+	}
 }
 
-func TestPostgresIncidentStoreFilterPaginationRollbackAndRestart(t *testing.T) {
+func TestPostgresIncidentStoreIsolatedSchemaFilterPaginationRollbackAndRestart(t *testing.T) {
 	dsn := requireTestDSN(t)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
-	s1, err := postgres.OpenIncidentStore(ctx, dsn, true)
+	// Seed a pre-existing row in public.incidents (outside the test schema) to
+	// prove running the integration suite NEVER drops or mutates existing data!
+	adminDB, err := postgres.Open(ctx, dsn)
 	if err != nil {
-		t.Fatalf("OpenIncidentStore: %v", err)
+		t.Fatalf("Open adminDB: %v", err)
 	}
-	resetTables(t, s1)
+	defer func() { _ = adminDB.Close() }()
 
-	// 1. Parameterized severity filter + bounded pagination on real PostgreSQL.
+	pubStore := store.NewSQLStore(adminDB)
+	if err := pubStore.Init(ctx); err != nil {
+		t.Fatalf("init public sentinel table: %v", err)
+	}
+	const sentinelID = "INC-SENTINEL-PREEXISTING"
+	if _, err := adminDB.ExecContext(ctx, `
+		INSERT INTO public.incidents (id, title, region, severity, status, owner)
+		VALUES ($1, 'Pre-existing production sentinel', 'us-east', 'SEV-1', 'open', 'keep-me')
+		ON CONFLICT (id) DO NOTHING
+	`, sentinelID); err != nil {
+		t.Fatalf("insert sentinel row in public: %v", err)
+	}
+	t.Cleanup(func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanCancel()
+		_, _ = adminDB.ExecContext(cleanCtx, `DELETE FROM public.incidents WHERE id = $1`, sentinelID)
+	})
+
+	// Create a disposable schema isolating ALL pooled test connections via search_path.
+	testSchema := randomTestSchema(t)
+	if _, err := adminDB.ExecContext(ctx, fmt.Sprintf(`CREATE SCHEMA %s`, testSchema)); err != nil {
+		t.Fatalf("create isolated schema %s: %v", testSchema, err)
+	}
+	t.Cleanup(func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanCancel()
+		_, _ = adminDB.ExecContext(cleanCtx, fmt.Sprintf(`DROP SCHEMA IF EXISTS %s CASCADE`, testSchema))
+	})
+
+	s1, err := postgres.OpenIncidentStoreWithSchema(ctx, dsn, testSchema, true)
+	if err != nil {
+		t.Fatalf("OpenIncidentStoreWithSchema: %v", err)
+	}
+
+	// 1. Parameterized severity filter + bounded pagination on isolated schema.
 	p1, err := s1.List(ctx, store.ListFilter{Severity: "all", Page: 1, PageSize: 2})
 	if err != nil {
 		t.Fatalf("List page 1: %v", err)
@@ -68,14 +108,14 @@ func TestPostgresIncidentStoreFilterPaginationRollbackAndRestart(t *testing.T) {
 	}
 
 	// Request context cancellation is honored.
-	canceled, cancel := context.WithCancel(ctx)
-	cancel()
+	canceled, cancelReq := context.WithCancel(ctx)
+	cancelReq()
 	if _, err := s1.List(canceled, store.ListFilter{}); err == nil {
 		t.Fatalf("expected error on canceled context")
 	}
 
-	// 2. Inject a PostgreSQL BEFORE INSERT trigger failure on incident_audit_logs
-	// and verify a failed transaction rolls back BOTH incident and audit history!
+	// 2. Inject a PostgreSQL BEFORE INSERT trigger failure inside the isolated schema
+	// and verify a failed transaction rolls back BOTH incident and audit history.
 	_, err = s1.DB().ExecContext(ctx, `
 		CREATE OR REPLACE FUNCTION pulse_fail_audit_insert() RETURNS trigger AS $$
 		BEGIN
@@ -94,7 +134,6 @@ func TestPostgresIncidentStoreFilterPaginationRollbackAndRestart(t *testing.T) {
 		t.Fatalf("expected transaction error when audit trigger fails")
 	}
 
-	// Both incident and audit log must remain in their prior state.
 	afterFail, err := s1.List(ctx, store.ListFilter{Severity: "SEV-1", Page: 1, PageSize: 5})
 	if err != nil {
 		t.Fatalf("List after failed tx: %v", err)
@@ -107,53 +146,61 @@ func TestPostgresIncidentStoreFilterPaginationRollbackAndRestart(t *testing.T) {
 		t.Fatalf("failed tx left audit rows: err=%v audits=%+v", err, auditsAfterFail)
 	}
 
-	// Remove failure trigger.
 	if _, err := s1.DB().ExecContext(ctx, `DROP TRIGGER trg_pulse_fail_audit ON incident_audit_logs; DROP FUNCTION pulse_fail_audit_insert();`); err != nil {
 		t.Fatalf("drop failure trigger: %v", err)
 	}
 
-	// Missing incident returns ErrNotFound.
 	if _, _, err := s1.UpdateStatusWithAudit(ctx, "INC-999", "acked", "op", "incident.acked", "missing"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 
-	// 3. Full HTTP Incident Console Ack + App Restart Survival against real PostgreSQL.
-	app1, err := console.BuildApp(console.Config{DevMode: false, Store: s1, PageSize: 5})
+	// 3. Full HTTP Incident Console Ack + Two-Session Reload + App Restart Survival.
+	app1, err := console.BuildApp(console.Config{DevMode: false, AllowDemoAuth: true, Store: s1, PageSize: 5})
 	if err != nil {
 		t.Fatalf("BuildApp #1: %v", err)
 	}
-	initRec := httptest.NewRecorder()
-	app1.Handler().ServeHTTP(initRec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if initRec.Code != http.StatusOK {
-		t.Fatalf("GET / = %d", initRec.Code)
-	}
-	cookie := initRec.Result().Cookies()[0]
+	initA := httptest.NewRecorder()
+	app1.Handler().ServeHTTP(initA, httptest.NewRequest(http.MethodGet, "/", nil))
+	cookieA := initA.Result().Cookies()[0]
+
+	initB := httptest.NewRecorder()
+	app1.Handler().ServeHTTP(initB, httptest.NewRequest(http.MethodGet, "/", nil))
+	cookieB := initB.Result().Cookies()[0]
 
 	form := url.Values{"id": {"INC-101"}}
 	ackReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/ack_incident", strings.NewReader(form.Encode()))
 	ackReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	ackReq.Header.Set("HX-Request", "true")
 	ackReq.Header.Set("X-Pulse-Role", "operator")
-	ackReq.AddCookie(cookie)
+	ackReq.AddCookie(cookieA)
 	ackRec := httptest.NewRecorder()
 	app1.Handler().ServeHTTP(ackRec, ackReq)
 	if ackRec.Code != http.StatusOK || !strings.Contains(ackRec.Body.String(), "Acknowledged INC-101") {
 		t.Fatalf("ack failed: %d %s", ackRec.Code, ackRec.Body.String())
 	}
 
-	// Simulate complete process restart: close app1 & s1, open fresh s2 & app2.
+	// Operator B reloads GET / and immediately sees committed incident + audit entry!
+	reloadB := httptest.NewRequest(http.MethodGet, "/", nil)
+	reloadB.AddCookie(cookieB)
+	recB := httptest.NewRecorder()
+	app1.Handler().ServeHTTP(recB, reloadB)
+	if recB.Code != http.StatusOK || !strings.Contains(recB.Body.String(), "Harrison (operator)") || !strings.Contains(recB.Body.String(), "incident.acked") {
+		t.Fatalf("Operator B reload missed committed PostgreSQL state:\n%s", recB.Body.String())
+	}
+
+	// Simulate complete process restart: close app1 & s1, open fresh s2 & app2 on same schema.
 	app1.Close()
 	if err := s1.Close(); err != nil {
 		t.Fatalf("Close s1: %v", err)
 	}
 
-	s2, err := postgres.OpenIncidentStore(ctx, dsn, true)
+	s2, err := postgres.OpenIncidentStoreWithSchema(ctx, dsn, testSchema, true)
 	if err != nil {
-		t.Fatalf("OpenIncidentStore #2: %v", err)
+		t.Fatalf("OpenIncidentStoreWithSchema #2: %v", err)
 	}
 	defer func() { _ = s2.Close() }()
 
-	app2, err := console.BuildApp(console.Config{DevMode: false, Store: s2, PageSize: 5})
+	app2, err := console.BuildApp(console.Config{DevMode: false, AllowDemoAuth: true, Store: s2, PageSize: 5})
 	if err != nil {
 		t.Fatalf("BuildApp #2: %v", err)
 	}
@@ -167,5 +214,14 @@ func TestPostgresIncidentStoreFilterPaginationRollbackAndRestart(t *testing.T) {
 		!strings.Contains(body, "Harrison (operator)") ||
 		!strings.Contains(body, "incident.acked") {
 		t.Fatalf("updated incident and audit history did not survive app restart:\nstatus=%d\nbody=%s", afterRestart.Code, body)
+	}
+
+	// 4. Verify pre-existing sentinel row in public.incidents survived completely untouched!
+	var owner string
+	if err := adminDB.QueryRowContext(ctx, `SELECT owner FROM public.incidents WHERE id = $1`, sentinelID).Scan(&owner); err != nil {
+		t.Fatalf("pre-existing sentinel row in public.incidents did not survive test suite: %v", err)
+	}
+	if owner != "keep-me" {
+		t.Fatalf("pre-existing sentinel row mutated: owner=%q, want keep-me", owner)
 	}
 }

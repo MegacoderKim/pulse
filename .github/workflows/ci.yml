@@ -173,3 +173,64 @@ jobs:
           go vet ./...
           go test -race -timeout=60s -count=1 -v ./...
           go build ./cmd/incident-console
+
+      - name: Verify Clean External Consumer Build (No Replace Directives)
+        run: |
+          set -euo pipefail
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          CANDIDATE_VER="v0.5.0"
+          PROXY_DIR="$TMP_DIR/goproxy"
+
+          # 1. Publish root candidate module github.com/MegacoderKim/pulse@v0.5.0
+          ROOT_MOD_DIR="$PROXY_DIR/github.com/!megacoder!kim/pulse/@v"
+          mkdir -p "$ROOT_MOD_DIR"
+          cp go.mod "$ROOT_MOD_DIR/${CANDIDATE_VER}.mod"
+          printf '{"Version":"%s","Time":"2026-12-04T00:00:00Z"}\n' "$CANDIDATE_VER" > "$ROOT_MOD_DIR/${CANDIDATE_VER}.info"
+          printf '%s\n' "$CANDIDATE_VER" > "$ROOT_MOD_DIR/list"
+          git archive --format=zip --prefix="github.com/MegacoderKim/pulse@${CANDIDATE_VER}/" HEAD -- ':!adapters/postgres' > "$ROOT_MOD_DIR/${CANDIDATE_VER}.zip"
+
+          # 2. Publish adapters/postgres@v0.5.0 WITHOUT its local replace directive (as downstream sees it)
+          PG_MOD_DIR="$PROXY_DIR/github.com/!megacoder!kim/pulse/adapters/postgres/@v"
+          mkdir -p "$PG_MOD_DIR"
+          grep -v '^replace ' adapters/postgres/go.mod > "$PG_MOD_DIR/${CANDIDATE_VER}.mod"
+          printf '{"Version":"%s","Time":"2026-12-04T00:00:00Z"}\n' "$CANDIDATE_VER" > "$PG_MOD_DIR/${CANDIDATE_VER}.info"
+          printf '%s\n' "$CANDIDATE_VER" > "$PG_MOD_DIR/list"
+          STAGE_PG="$TMP_DIR/stage-pg/github.com/MegacoderKim/pulse/adapters/postgres@${CANDIDATE_VER}"
+          mkdir -p "$STAGE_PG"
+          cp -R adapters/postgres/. "$STAGE_PG/"
+          cp "$PG_MOD_DIR/${CANDIDATE_VER}.mod" "$STAGE_PG/go.mod"
+          (cd "$TMP_DIR/stage-pg" && find . -type f | sed 's|^\./||' | zip -q -@ "$PG_MOD_DIR/${CANDIDATE_VER}.zip")
+
+          # 3. Build a clean external consumer with ZERO replace directives
+          EXT_DIR="$TMP_DIR/ext-consumer"
+          mkdir -p "$EXT_DIR"
+          cat > "$EXT_DIR/go.mod" <<EOF
+          module example.com/ext-consumer
+
+          go 1.25
+
+          require github.com/MegacoderKim/pulse/adapters/postgres ${CANDIDATE_VER}
+          EOF
+          cat > "$EXT_DIR/main.go" <<'EOF'
+          package main
+
+          import (
+          	"context"
+          	"fmt"
+          	"github.com/MegacoderKim/pulse/adapters/postgres"
+          	"github.com/MegacoderKim/pulse/examples/incident-console/console"
+          )
+
+          func main() {
+          	_ = context.Background()
+          	_ = postgres.OpenIncidentStore
+          	_ = console.BuildApp
+          	fmt.Println("external consumer ok")
+          }
+          EOF
+          (
+            cd "$EXT_DIR"
+            GOPROXY="file://${PROXY_DIR},https://proxy.golang.org,direct" GOSUMDB=off go mod tidy
+            GOPROXY="file://${PROXY_DIR},https://proxy.golang.org,direct" GOSUMDB=off go build -o ext-consumer .
+          )
