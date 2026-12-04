@@ -38,8 +38,14 @@ services:
       dockerfile: Dockerfile
       args:
         APP: ./examples/incident-console
+    environment:
+      # Container listens on :8080 inside the isolated Docker bridge while the
+      # host port below is bound strictly to 127.0.0.1 by default.
+      PULSE_ALLOW_NON_LOOPBACK_DEMO: "1"
     ports:
-      - "8083:8080"
+      # Bound strictly to host loopback by default so demo role switching is never
+      # exposed on LAN/public interfaces unless PULSE_DEMO_BIND_HOST is explicitly set.
+      - "${PULSE_DEMO_BIND_HOST:-127.0.0.1}:8083:8080"
     command: ["--addr", ":8080"]
     restart: unless-stopped
 
@@ -118,7 +124,7 @@ services:
       PULSE_DATA_DIR: /data/sessions
     ports:
       # Bound strictly to host loopback by default so demo auth is never exposed on LAN/public interfaces.
-      - "127.0.0.1:8086:8083"
+      - "${PULSE_DEMO_BIND_HOST:-127.0.0.1}:8086:8083"
     volumes:
       - pulse-pg-sessions:/data/sessions
     restart: unless-stopped

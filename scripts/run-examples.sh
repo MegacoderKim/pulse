@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build and launch all 5 Pulse examples locally without Docker.
+# Build and launch all 6 Pulse examples locally on loopback without Docker.
 # Compiles to a temporary directory first so Ctrl-C stops every binary cleanly
-# without leaving orphaned `go run` child processes on ports 8080-8084.
+# without leaving orphaned `go run` child processes on ports 8080-8085.
+# Set PULSE_EXAMPLES_BIND_HOST=0.0.0.0 (and PULSE_ALLOW_NON_LOOPBACK_DEMO=1 for
+# incident-console) to explicitly expose demos beyond loopback.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -37,13 +39,15 @@ go build -o "$TMP_BIN/incident-console" ./examples/incident-console
 go build -o "$TMP_BIN/multi-app"        ./examples/multi-app
 go build -o "$TMP_BIN/charts-studio"    ./examples/charts-studio
 
+BIND_HOST="${PULSE_EXAMPLES_BIND_HOST:-127.0.0.1}"
+
 start_bin() {
   local bin="$1"
   local port="$2"
   if [[ -n "$DEV_FLAG" ]]; then
-    "$TMP_BIN/$bin" --addr ":${port}" --dev &
+    "$TMP_BIN/$bin" --addr "${BIND_HOST}:${port}" --dev &
   else
-    "$TMP_BIN/$bin" --addr ":${port}" &
+    "$TMP_BIN/$bin" --addr "${BIND_HOST}:${port}" &
   fi
   PIDS+=($!)
 }

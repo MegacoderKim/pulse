@@ -6,15 +6,37 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/examples/incident-console/console"
 	"github.com/MegacoderKim/pulse/examples/incident-console/store"
 )
+
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func validateDemoListenAddr(addr string, allowNonLoopback bool) error {
+	if !allowNonLoopback && !isLoopbackAddr(addr) {
+		return fmt.Errorf("refusing to bind demo-role Incident Console to non-loopback address %q (bind to 127.0.0.1 or explicitly set PULSE_ALLOW_NON_LOOPBACK_DEMO=1)", addr)
+	}
+	return nil
+}
 
 func buildApp(devMode bool) (*app.App, error) {
 	return console.BuildApp(console.Config{
@@ -29,6 +51,11 @@ func main() {
 	httpAPI := flag.String("http-api", os.Getenv("PULSE_INCIDENT_API_URL"), "Optional read-only HTTP/JSON incident API base URL")
 	dev := flag.Bool("dev", os.Getenv("PULSE_DEV") == "1", "Enable dev mode")
 	flag.Parse()
+
+	if err := validateDemoListenAddr(*addr, os.Getenv("PULSE_ALLOW_NON_LOOPBACK_DEMO") == "1"); err != nil {
+		slog.Error("invalid demo listen address", "err", err)
+		os.Exit(1)
+	}
 
 	var repo store.Repository = store.NewMemoryStore()
 	if *httpAPI != "" {
