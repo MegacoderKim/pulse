@@ -370,11 +370,17 @@ func (a *App) Close() error {
 func (a *App) newRuntime(snap *session.Snapshot) *Runtime {
 	sid := ""
 	var initialVals map[string]any
+	var ver uint64
+	var updatedAt time.Time
 	if snap != nil {
 		sid = snap.ID
 		initialVals = snap.Values
+		ver = snap.Version
+		updatedAt = snap.UpdatedAt
 	}
 	rt := newRuntimeInstance(sid)
+	rt.version = ver
+	rt.updatedAt = updatedAt
 
 	// Bind all declared inputs first using persisted values or defaults.
 	for _, name := range a.inputOrder {
@@ -532,6 +538,7 @@ func (a *App) resolveSessionState(w http.ResponseWriter, r *http.Request) (*Runt
 		entry.lastUsed = now
 		rt := entry.rt
 		a.rtMu.Unlock()
+		a.syncRuntimeFromSnapshot(ctx, rt, snap)
 		return rt, true, nil
 	}
 	a.evictRuntimesLocked(now)
@@ -542,14 +549,63 @@ func (a *App) resolveSessionState(w http.ResponseWriter, r *http.Request) (*Runt
 	_, _ = rt.EvalOutputs(ctx)
 
 	a.rtMu.Lock()
-	defer a.rtMu.Unlock()
 	if entry, ok := a.runtimes[snap.ID]; ok {
 		entry.lastUsed = now
-		return entry.rt, true, nil
+		existing := entry.rt
+		a.rtMu.Unlock()
+		a.syncRuntimeFromSnapshot(ctx, existing, snap)
+		return existing, true, nil
 	}
 	a.evictRuntimesLocked(now)
 	a.runtimes[snap.ID] = &cachedRuntime{rt: rt, lastUsed: now}
+	a.rtMu.Unlock()
 	return rt, false, nil
+}
+
+// syncRuntimeFromSnapshot reconciles a cached in-process Runtime with a newer
+// Snapshot committed to a shared SessionStore by another warm replica.
+func (a *App) syncRuntimeFromSnapshot(ctx context.Context, rt *Runtime, snap *session.Snapshot) {
+	if rt == nil || snap == nil {
+		return
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	a.syncRuntimeFromSnapshotLocked(ctx, rt, snap)
+}
+
+func (a *App) syncRuntimeFromSnapshotLocked(ctx context.Context, rt *Runtime, snap *session.Snapshot) {
+	if snap == nil {
+		return
+	}
+	if snap.Version > 0 {
+		if rt.version == snap.Version {
+			return
+		}
+	} else if !snap.UpdatedAt.IsZero() && rt.updatedAt.Equal(snap.UpdatedAt) {
+		return
+	}
+
+	_, _ = rt.Graph.Batch(ctx, func() error {
+		for _, name := range a.inputOrder {
+			spec := a.inputs[name]
+			setter, ok := rt.setters[name]
+			if !ok {
+				continue
+			}
+			var raw any
+			if snap.Values != nil {
+				raw = snap.Values[name]
+			}
+			coerced, err := spec.Coerce(raw)
+			if err != nil {
+				continue
+			}
+			_, _ = setter.setAny(ctx, coerced)
+		}
+		return nil
+	})
+	rt.version = snap.Version
+	rt.updatedAt = snap.UpdatedAt
 }
 
 // evictRuntimesLocked enforces RuntimeIdleTTL and MaxActiveRuntimes LRU cap
@@ -841,65 +897,118 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 		return
 	}
 
-	rt.mu.Lock()
-	cs, batchErr := rt.Graph.Batch(ctx, func() error {
-		for name, val := range parsed {
-			setter, ok := rt.setters[name]
-			if !ok {
-				return fmt.Errorf("signal %q not bound in session", name)
-			}
-			if _, err := setter.setAny(ctx, val); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if batchErr != nil {
-		rt.mu.Unlock()
-		a.writeServerError(w, r, batchErr)
-		return
-	}
+	const maxCASRetries = 6
+	casStore, hasCAS := a.cfg.SessionStore.(session.CASStore)
+	curPID := principalID(PrincipalFromContext(ctx))
 
-	// Render ONLY outputs that were actually invalidated by this change set.
-	var oobBuf bytes.Buffer
-	// Clear inline validation error slots for updated fields.
-	for name := range parsed {
-		oobBuf.WriteString(htmx.WrapOOB("div", "error-"+name, "innerHTML", ""))
-	}
+	var (
+		cs                 *reactive.ChangeSet
+		oobBuf             bytes.Buffer
+		invalidatedOutputs []string
+		skippedOutputs     []string
+		snap               *session.Snapshot
+	)
 
-	var invalidatedOutputs, skippedOutputs []string
-	for _, out := range rt.orderedOutputs() {
-		if !cs.HasInvalidated(out.nodeID()) {
-			skippedOutputs = append(skippedOutputs, out.ID)
-			continue
-		}
-		invalidatedOutputs = append(invalidatedOutputs, out.ID)
-		val, err := out.computed.GetContext(ctx)
-		if err != nil {
+	for attempt := 0; attempt < maxCASRetries; attempt++ {
+		rt.mu.Lock()
+		baseVersion := rt.version
+		var batchErr error
+		cs, batchErr = rt.Graph.Batch(ctx, func() error {
+			for name, val := range parsed {
+				setter, ok := rt.setters[name]
+				if !ok {
+					return fmt.Errorf("signal %q not bound in session", name)
+				}
+				if _, err := setter.setAny(ctx, val); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if batchErr != nil {
 			rt.mu.Unlock()
-			a.writeServerError(w, r, fmt.Errorf("output %q: %w", out.ID, err))
+			a.writeServerError(w, r, batchErr)
 			return
 		}
-		if a.cfg.Renderer != nil {
-			frag, err := a.cfg.Renderer.RenderFragment(ctx, out.Template, val)
+
+		// Render ONLY outputs that were actually invalidated by this change set
+		// (or re-rendered after a CAS merge retry).
+		oobBuf.Reset()
+		for name := range parsed {
+			oobBuf.WriteString(htmx.WrapOOB("div", "error-"+name, "innerHTML", ""))
+		}
+
+		invalidatedOutputs = invalidatedOutputs[:0]
+		skippedOutputs = skippedOutputs[:0]
+		for _, out := range rt.orderedOutputs() {
+			if attempt == 0 && !cs.HasInvalidated(out.nodeID()) {
+				skippedOutputs = append(skippedOutputs, out.ID)
+				continue
+			}
+			invalidatedOutputs = append(invalidatedOutputs, out.ID)
+			val, err := out.computed.GetContext(ctx)
 			if err != nil {
 				rt.mu.Unlock()
-				a.writeServerError(w, r, fmt.Errorf("render output %q: %w", out.ID, err))
+				a.writeServerError(w, r, fmt.Errorf("output %q: %w", out.ID, err))
 				return
 			}
-			oobBuf.WriteString(htmx.WrapOOB("div", out.TargetID, out.Swap, string(frag)))
+			if a.cfg.Renderer != nil {
+				frag, err := a.cfg.Renderer.RenderFragment(ctx, out.Template, val)
+				if err != nil {
+					rt.mu.Unlock()
+					a.writeServerError(w, r, fmt.Errorf("render output %q: %w", out.ID, err))
+					return
+				}
+				oobBuf.WriteString(htmx.WrapOOB("div", out.TargetID, out.Swap, string(frag)))
+			}
 		}
-	}
 
-	snap := &session.Snapshot{
-		ID:          rt.SessionID,
-		PrincipalID: principalID(PrincipalFromContext(ctx)),
-		Values:      rt.Values(),
-	}
-	rt.mu.Unlock()
+		snap = &session.Snapshot{
+			ID:          rt.SessionID,
+			PrincipalID: curPID,
+			Version:     baseVersion,
+			Values:      rt.Values(),
+		}
+		rt.mu.Unlock()
 
-	if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
-		a.cfg.Logger.Warn("pulse: failed saving session snapshot", "session_id", rt.SessionID, "err", err)
+		if !hasCAS {
+			if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
+				a.cfg.Logger.Warn("pulse: failed saving session snapshot", "session_id", rt.SessionID, "err", err)
+			} else {
+				rt.mu.Lock()
+				rt.version = snap.Version
+				rt.updatedAt = snap.UpdatedAt
+				rt.mu.Unlock()
+			}
+			break
+		}
+
+		saveErr := casStore.SaveIfVersion(ctx, baseVersion, snap)
+		if saveErr == nil {
+			rt.mu.Lock()
+			rt.version = snap.Version
+			rt.updatedAt = snap.UpdatedAt
+			rt.mu.Unlock()
+			break
+		}
+		if !errors.Is(saveErr, session.ErrVersionConflict) || attempt == maxCASRetries-1 {
+			// Fallback to unconditional Save on exhausted CAS retries (last-commit-wins).
+			if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
+				a.cfg.Logger.Warn("pulse: failed saving session snapshot", "session_id", rt.SessionID, "err", err)
+			} else {
+				rt.mu.Lock()
+				rt.version = snap.Version
+				rt.updatedAt = snap.UpdatedAt
+				rt.mu.Unlock()
+			}
+			break
+		}
+
+		// Optimistic CAS conflict: reload latest snapshot committed by another replica,
+		// merge this request's parsed inputs cleanly onto the latest state, and retry!
+		if latest, loadErr := a.cfg.SessionStore.Load(ctx, rt.SessionID); loadErr == nil && latest != nil {
+			a.syncRuntimeFromSnapshot(ctx, rt, latest)
+		}
 	}
 
 	dur := time.Since(start)

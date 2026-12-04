@@ -1,0 +1,80 @@
+# Verified multi-replica Kubernetes starter for Pulse apps.
+#
+# Prerequisites for replicas >= 2:
+#   1. Shared PULSE_COOKIE_SECRET across every pod (mounted from a Kubernetes Secret).
+#   2. Shared session.Store backend (e.g., Redis/PostgreSQL adapter implementing
+#      session.CASStore, or RWX volume for FileStore). Pulse re-syncs warm
+#      in-process runtimes from Snapshot.Version on every request and merges
+#      overlapping disjoint input edits via optimistic CAS retry.
+#   3. Event streams (SSE): Service sessionAffinity=ClientIP pins per-session
+#      SSE streams to one pod. For cross-session broadcast SSE across replicas
+#      (e.g., Incident Console live updates), wire a shared external events.Bus
+#      adapter (Redis Pub/Sub, NATS, or PostgreSQL LISTEN/NOTIFY).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pulse-app
+  labels:
+    app: pulse-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: pulse-app
+  template:
+    metadata:
+      labels:
+        app: pulse-app
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: pulse
+          image: ghcr.io/megacoderkim/pulse-app:latest
+          args: ["--addr", ":8080", "--data", "/data/sessions"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PULSE_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pulse-secrets
+                  key: cookie-secret
+          volumeMounts:
+            - name: shared-sessions
+              mountPath: /data/sessions
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+      volumes:
+        - name: shared-sessions
+          persistentVolumeClaim:
+            claimName: pulse-sessions-rwx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pulse-app
+spec:
+  selector:
+    app: pulse-app
+  # Sticky routing keeps per-session SSE connections pinned to the same replica.
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

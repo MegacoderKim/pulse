@@ -113,7 +113,8 @@ func (m *MemoryStore) Load(ctx context.Context, id string) (*Snapshot, error) {
 	return cp, nil
 }
 
-// Save stores a cloned copy of snap and refreshes its sliding TTL.
+// Save stores a cloned copy of snap, bumps Version monotonically, and refreshes
+// its sliding TTL.
 func (m *MemoryStore) Save(ctx context.Context, snap *Snapshot) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -127,8 +128,56 @@ func (m *MemoryStore) Save(ctx context.Context, snap *Snapshot) error {
 	cp.ExpiresAt = now.Add(m.ttl)
 
 	m.mu.Lock()
+	var nextVer uint64 = 1
+	if prev, ok := m.entries[cp.ID]; ok && prev != nil {
+		nextVer = prev.Version + 1
+	} else if cp.Version > 0 {
+		nextVer = cp.Version + 1
+	}
+	cp.Version = nextVer
 	m.entries[cp.ID] = cp
 	m.mu.Unlock()
+
+	snap.Version = cp.Version
+	snap.CreatedAt = cp.CreatedAt
+	snap.UpdatedAt = cp.UpdatedAt
+	snap.ExpiresAt = cp.ExpiresAt
+	return nil
+}
+
+// SaveIfVersion atomically persists snap only if the currently stored snapshot
+// has Version == expectedVersion (or does not exist when expectedVersion == 0).
+func (m *MemoryStore) SaveIfVersion(ctx context.Context, expectedVersion uint64, snap *Snapshot) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	now := m.now()
+	cp := snap.Clone()
+	if cp.CreatedAt.IsZero() {
+		cp.CreatedAt = now
+	}
+	cp.UpdatedAt = now
+	cp.ExpiresAt = now.Add(m.ttl)
+
+	m.mu.Lock()
+	var curVer uint64
+	if prev, ok := m.entries[cp.ID]; ok && prev != nil {
+		if prev.ExpiresAt.IsZero() || !now.After(prev.ExpiresAt) {
+			curVer = prev.Version
+		}
+	}
+	if curVer != expectedVersion {
+		m.mu.Unlock()
+		return ErrVersionConflict
+	}
+	cp.Version = expectedVersion + 1
+	m.entries[cp.ID] = cp
+	m.mu.Unlock()
+
+	snap.Version = cp.Version
+	snap.CreatedAt = cp.CreatedAt
+	snap.UpdatedAt = cp.UpdatedAt
+	snap.ExpiresAt = cp.ExpiresAt
 	return nil
 }
 

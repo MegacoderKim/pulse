@@ -205,12 +205,18 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 	snap := &session.Snapshot{
 		ID:          rt.SessionID,
 		PrincipalID: principalID(principal),
+		Version:     rt.version,
 		Values:      rt.Values(),
 	}
 	rt.mu.Unlock()
 
 	if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
 		a.cfg.Logger.Warn("pulse: failed saving session after action", "action", name, "err", err)
+	} else {
+		rt.mu.Lock()
+		rt.version = snap.Version
+		rt.updatedAt = snap.UpdatedAt
+		rt.mu.Unlock()
 	}
 	if a.cfg.Telemetry != nil {
 		a.cfg.Telemetry.RecordAction(name, time.Since(start), nil)

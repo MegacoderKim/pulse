@@ -102,8 +102,19 @@ func (f *FileStore) Load(ctx context.Context, id string) (*Snapshot, error) {
 	return snap.Clone(), nil
 }
 
-// Save persists snap atomically via temp file + rename and refreshes TTL.
+// Save persists snap atomically via temp file + rename, bumps Version
+// monotonically, and refreshes TTL.
 func (f *FileStore) Save(ctx context.Context, snap *Snapshot) error {
+	return f.saveInternal(ctx, false, 0, snap)
+}
+
+// SaveIfVersion atomically persists snap only if the on-disk snapshot currently
+// has Version == expectedVersion (or does not exist when expectedVersion == 0).
+func (f *FileStore) SaveIfVersion(ctx context.Context, expectedVersion uint64, snap *Snapshot) error {
+	return f.saveInternal(ctx, true, expectedVersion, snap)
+}
+
+func (f *FileStore) saveInternal(ctx context.Context, checkVersion bool, expectedVersion uint64, snap *Snapshot) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -123,13 +134,35 @@ func (f *FileStore) Save(ctx context.Context, snap *Snapshot) error {
 	cp.UpdatedAt = now
 	cp.ExpiresAt = now.Add(f.ttl)
 
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var curVer uint64
+	if raw, err := os.ReadFile(p); err == nil {
+		var prev Snapshot
+		if json.Unmarshal(raw, &prev) == nil && (prev.ExpiresAt.IsZero() || !now.After(prev.ExpiresAt)) {
+			curVer = prev.Version
+		}
+	}
+	if checkVersion {
+		if curVer != expectedVersion {
+			return ErrVersionConflict
+		}
+		cp.Version = expectedVersion + 1
+	} else {
+		if curVer > 0 {
+			cp.Version = curVer + 1
+		} else if cp.Version > 0 {
+			cp.Version = cp.Version + 1
+		} else {
+			cp.Version = 1
+		}
+	}
+
 	payload, err := json.MarshalIndent(cp, "", "  ")
 	if err != nil {
 		return err
 	}
-
-	f.mu.Lock()
-	defer f.mu.Unlock()
 
 	tmp, err := os.CreateTemp(f.dir, "pulse-sess-*.tmp")
 	if err != nil {
@@ -145,7 +178,15 @@ func (f *FileStore) Save(ctx context.Context, snap *Snapshot) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	return os.Rename(tmpName, p)
+	if err := os.Rename(tmpName, p); err != nil {
+		return err
+	}
+
+	snap.Version = cp.Version
+	snap.CreatedAt = cp.CreatedAt
+	snap.UpdatedAt = cp.UpdatedAt
+	snap.ExpiresAt = cp.ExpiresAt
+	return nil
 }
 
 // Delete removes the persisted JSON file for id if it exists.
