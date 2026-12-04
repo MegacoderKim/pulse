@@ -1,0 +1,80 @@
+{{define "expense_kpis"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Pending Review</div>
+    <div class="pulse-kpi-value pulse-kpi-warning">${{printf "%.0f" .PendingSum}}</div>
+    <div class="pulse-kpi-sub">{{.PendingCount}} open claims</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Approved Spend</div>
+    <div class="pulse-kpi-value pulse-kpi-positive">${{printf "%.0f" .ApprovedSum}}</div>
+    <div class="pulse-kpi-sub">Ready for payroll</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Rejected</div>
+    <div class="pulse-kpi-value pulse-kpi-danger">{{.RejectedCount}}</div>
+    <div class="pulse-kpi-sub">Policy violations</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Total Claims</div>
+    <div class="pulse-kpi-value">{{.TotalCount}}</div>
+    <div class="pulse-kpi-sub">Exportable to CSV</div>
+  </div>
+</div>
+{{end}}
+
+{{define "expense_table"}}
+<table class="table is-narrow is-fullwidth is-hoverable is-size-7 pulse-table mb-0">
+  <thead><tr><th>ID</th><th>Claim</th><th>Category</th><th class="has-text-right">Amount</th><th>Status</th><th class="has-text-right">Manager Action</th></tr></thead>
+  <tbody>
+    {{$bp := .BasePath}}
+    {{range .Items}}
+    <tr>
+      <td><code>{{.ID}}</code></td>
+      <td><strong>{{.Title}}</strong><br><span class="has-text-grey">{{.Submitter}} · {{.CreatedAt}}</span></td>
+      <td><span class="tag is-light">{{.Category}}</span></td>
+      <td class="has-text-right has-text-weight-semibold">${{printf "%.2f" .Amount}}</td>
+      <td>
+        {{if eq .Status "approved"}}<span class="tag is-success is-light">Approved</span>
+        {{else if eq .Status "rejected"}}<span class="tag is-danger is-light">Rejected</span>
+        {{else}}<span class="tag is-warning is-light">Pending</span>{{end}}
+      </td>
+      <td class="has-text-right">
+        {{if eq .Status "pending"}}
+        <button type="button" class="button is-small is-success is-light"
+          hx-post="{{$bp}}/_pulse/action/review_expense" hx-vals='{"id":"{{.ID}}","decision":"approved"}' hx-swap="none">Approve</button>
+        <button type="button" class="button is-small is-danger is-light"
+          hx-post="{{$bp}}/_pulse/action/review_expense" hx-vals='{"id":"{{.ID}}","decision":"rejected"}' hx-swap="none">Reject</button>
+        {{else}}
+        <span class="has-text-grey">{{.ReviewedBy}}</span>
+        {{end}}
+      </td>
+    </tr>
+    {{else}}
+    <tr><td colspan="6" class="has-text-grey">No expenses match these filters.</td></tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}
+
+{{define "spend_donut"}}
+<div class="pulse-card">
+  <div class="pulse-card-title mb-2">Filtered Spend Breakdown (<code>charts.Donut</code>)</div>
+  {{if gt .Grand 0.0}}
+  <div class="pulse-chart-wrap">{{.SVG}}</div>
+  {{else}}
+  <p class="is-size-7 has-text-grey">No spend in current filter.</p>
+  {{end}}
+</div>
+{{end}}
+
+{{define "audit_feed"}}
+<div class="pulse-card">
+  <div class="pulse-card-title mb-2">Approval Audit Log (<code>events.Bus</code>)</div>
+  <ul class="is-size-7">
+    {{range .Lines}}
+    <li class="py-1" style="border-bottom:1px solid var(--pulse-border);">{{.}}</li>
+    {{end}}
+  </ul>
+</div>
+{{end}}

@@ -1,0 +1,54 @@
+{{define "content"}}
+<div class="is-flex is-justify-content-space-between is-align-items-center is-flex-wrap-wrap mb-4" style="gap:0.75rem;">
+  <div>
+    <h1 class="title is-4 mb-1">Inventory &amp; Printable Invoice Portal</h1>
+    <p class="is-size-7 has-text-grey">Manage SKU stock levels with automatic low-stock alerts, build customer invoices with live tax &amp; discount math, and generate print-ready HTML invoices or CSV exports.</p>
+  </div>
+  <div class="buttons are-small mb-0">
+    <a class="button is-light" href="{{.BasePath}}/inventory.csv">Download Inventory CSV</a>
+    <a class="button is-primary" href="{{.BasePath}}/invoice/print" target="_blank">Open Printable Invoice</a>
+  </div>
+</div>
+
+<div class="columns">
+  <div class="column is-7">
+    <div id="catalog_panel" class="mb-4">{{template "catalog_panel" .Outputs.catalog_panel}}</div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-title mb-3">Add New Product SKU</div>
+      <form hx-post="{{.BasePath}}/_pulse/action/add_sku" hx-swap="none">
+        <div class="columns is-mobile mb-2">
+          <div class="column is-3"><input class="input is-small" type="text" name="sku" placeholder="HW-RACK-02" required></div>
+          <div class="column is-4"><input class="input is-small" type="text" name="name" placeholder="1U Rack Chassis" required></div>
+          <div class="column is-2"><input class="input is-small" type="number" name="price" step="0.01" placeholder="199" required></div>
+          <div class="column is-1"><input class="input is-small" type="number" name="stock" value="10" required></div>
+          <div class="column is-2"><button type="submit" class="button is-small is-primary is-fullwidth">Add</button></div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="column is-5">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-title mb-3">Invoice Parameters</div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Bill-To Customer</label>
+        <input class="input is-small mt-1" type="text" name="customer" value="{{.Inputs.customer}}"
+          hx-post="{{.BasePath}}/_pulse/input/customer" hx-trigger="input changed delay:200ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">Tax Rate (%)</label><span class="pulse-control-value">{{printf "%.1f" .Inputs.tax_pct}}%</span></div>
+        <input class="pulse-range" type="range" name="tax_pct" min="0" max="25" step="0.5" value="{{.Inputs.tax_pct}}"
+          hx-post="{{.BasePath}}/_pulse/input/tax_pct" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group mb-0">
+        <div class="pulse-control-header"><label class="pulse-control-label">Volume Discount (%)</label><span class="pulse-control-value">{{.Inputs.discount_pct}}%</span></div>
+        <input class="pulse-range" type="range" name="discount_pct" min="0" max="30" step="1" value="{{.Inputs.discount_pct}}"
+          hx-post="{{.BasePath}}/_pulse/input/discount_pct" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+    </div>
+
+    <div id="invoice_panel">{{template "invoice_panel" .Outputs.invoice_panel}}</div>
+  </div>
+</div>
+{{end}}

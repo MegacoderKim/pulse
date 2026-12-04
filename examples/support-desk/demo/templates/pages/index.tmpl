@@ -1,0 +1,96 @@
+{{define "content"}}
+<div class="is-flex is-justify-content-space-between is-align-items-center is-flex-wrap-wrap mb-4" style="gap:0.75rem;">
+  <div>
+    <h1 class="title is-4 mb-1">Customer Support Helpdesk</h1>
+    <p class="is-size-7 has-text-grey">Multi-role ticketing portal with SLA badges, threaded replies, RBAC transitions (Customers get HTTP 403 on Agent transitions), and cross-tab SSE live sync.</p>
+  </div>
+  <div class="is-flex is-align-items-center" style="gap:0.5rem;">
+    <span id="desk-sse-pill" class="pulse-pill pulse-pill-muted">SSE connecting…</span>
+    <span class="tag is-primary is-light">{{.Principal.Name}}</span>
+    <form method="POST" action="{{.BasePath}}/switch-role" class="is-flex" style="gap:0.25rem;">
+      <button type="submit" name="role" value="customer" class="button is-small is-light">Customer</button>
+      <button type="submit" name="role" value="agent" class="button is-small is-info is-light">Agent</button>
+      <button type="submit" name="role" value="admin" class="button is-small is-primary is-light">Admin</button>
+    </form>
+  </div>
+</div>
+
+<div id="desk_kpis" class="mb-4">{{template "desk_kpis" .Outputs.desk_kpis}}</div>
+
+<div class="columns">
+  <div class="column is-4">
+    <div class="pulse-card">
+      <div class="pulse-card-title mb-3">Open New Ticket</div>
+      <form hx-post="{{.BasePath}}/_pulse/action/create_ticket" hx-swap="none">
+        <div class="field">
+          <label class="label is-size-7">Customer Organization</label>
+          <input class="input is-small" type="text" name="customer" value="Orbit Systems" required>
+        </div>
+        <div class="field">
+          <label class="label is-size-7">Subject</label>
+          <input class="input is-small" type="text" name="subject" placeholder="Webhook signature mismatch on staging" required>
+        </div>
+        <div class="field">
+          <label class="label is-size-7">Priority</label>
+          <div class="select is-small is-fullwidth">
+            <select name="priority">
+              <option value="P1">P1 — Critical (2h SLA)</option>
+              <option value="P2" selected>P2 — High (8h SLA)</option>
+              <option value="P3">P3 — Normal (24h SLA)</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" class="button is-small is-primary is-fullwidth mt-3">Submit Ticket</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="column is-8">
+    <div class="pulse-card mb-4">
+      <div class="columns is-vcentered mb-0">
+        <div class="column is-5">
+          <input class="input is-small" type="search" name="q" value="{{.Inputs.q}}" placeholder="Search ID, customer, subject…"
+            hx-post="{{.BasePath}}/_pulse/input/q" hx-trigger="input changed delay:200ms" hx-swap="none">
+        </div>
+        <div class="column is-3">
+          <div class="select is-small is-fullwidth">
+            <select name="status" hx-post="{{.BasePath}}/_pulse/input/status" hx-trigger="change" hx-swap="none">
+              <option value="all" {{if eq .Inputs.status "all"}}selected{{end}}>All Status</option>
+              <option value="open" {{if eq .Inputs.status "open"}}selected{{end}}>Open</option>
+              <option value="in_progress" {{if eq .Inputs.status "in_progress"}}selected{{end}}>In Progress</option>
+              <option value="resolved" {{if eq .Inputs.status "resolved"}}selected{{end}}>Resolved</option>
+            </select>
+          </div>
+        </div>
+        <div class="column is-4">
+          <div class="select is-small is-fullwidth">
+            <select name="priority" hx-post="{{.BasePath}}/_pulse/input/priority" hx-trigger="change" hx-swap="none">
+              <option value="all" {{if eq .Inputs.priority "all"}}selected{{end}}>All Priorities</option>
+              <option value="P1" {{if eq .Inputs.priority "P1"}}selected{{end}}>P1 — Critical</option>
+              <option value="P2" {{if eq .Inputs.priority "P2"}}selected{{end}}>P2 — High</option>
+              <option value="P3" {{if eq .Inputs.priority "P3"}}selected{{end}}>P3 — Normal</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="ticket_list">{{template "ticket_list" .Outputs.ticket_list}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts_extra"}}
+<script nonce="{{.CSPNonce}}">
+  (function() {
+    var es = new EventSource("{{.BasePath}}/events");
+    es.addEventListener("status", function(e) {
+      var p = document.getElementById("desk-sse-pill");
+      if (p) { p.textContent = e.data; p.classList.remove("pulse-pill-muted"); }
+    });
+    es.addEventListener("ticket_changed", function() {
+      if (window.htmx) htmx.ajax("POST", "{{.BasePath}}/_pulse/action/sync_tickets", {swap: "none"});
+    });
+  })();
+</script>
+{{end}}

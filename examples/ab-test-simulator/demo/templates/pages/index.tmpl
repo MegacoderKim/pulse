@@ -1,0 +1,56 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">A/B Experiment &amp; Statistical Power Simulator</h1>
+  <p class="is-size-7 has-text-grey">Compute two-proportion sample sizes (80% power), experiment runtime, and 12-week cumulative revenue lift uncertainty bands using <code>charts.FanBand</code> &amp; <code>charts.Donut</code>.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-4">
+    <div class="pulse-card">
+      <div class="pulse-card-title mb-4">Experiment Parameters</div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">Daily Visitors</label><span class="pulse-control-value">{{.Inputs.daily_visitors}}</span></div>
+        <input class="pulse-range" type="range" name="daily_visitors" min="500" max="250000" step="500" value="{{.Inputs.daily_visitors}}"
+          hx-post="{{.BasePath}}/_pulse/input/daily_visitors" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">Baseline Conversion</label><span class="pulse-control-value">{{printf "%.1f" .Inputs.baseline_conv}}%</span></div>
+        <input class="pulse-range" type="range" name="baseline_conv" min="0.5" max="30" step="0.1" value="{{.Inputs.baseline_conv}}"
+          hx-post="{{.BasePath}}/_pulse/input/baseline_conv" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">Target Relative Lift (MDE)</label><span class="pulse-control-value">+{{printf "%.1f" .Inputs.mde_rel}}%</span></div>
+        <input class="pulse-range" type="range" name="mde_rel" min="2" max="50" step="0.5" value="{{.Inputs.mde_rel}}"
+          hx-post="{{.BasePath}}/_pulse/input/mde_rel" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">Average Order Value</label><span class="pulse-control-value">${{printf "%.0f" .Inputs.avg_order}}</span></div>
+        <input class="pulse-range" type="range" name="avg_order" min="10" max="1000" step="5" value="{{.Inputs.avg_order}}"
+          hx-post="{{.BasePath}}/_pulse/input/avg_order" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group mb-0">
+        <label class="pulse-control-label">Statistical Confidence</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="confidence" hx-post="{{.BasePath}}/_pulse/input/confidence" hx-trigger="change" hx-swap="none">
+            <option value="90" {{if eq .Inputs.confidence "90"}}selected{{end}}>90% Confidence (α = 0.10)</option>
+            <option value="95" {{if eq .Inputs.confidence "95"}}selected{{end}}>95% Confidence (α = 0.05)</option>
+            <option value="99" {{if eq .Inputs.confidence "99"}}selected{{end}}>99% Confidence (α = 0.01)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="column is-8">
+    <div id="ab_kpis" class="mb-4">{{template "ab_kpis" .Outputs.ab_kpis}}</div>
+    <div class="columns">
+      <div class="column is-7">
+        <div id="ab_fan">{{template "ab_fan" .Outputs.ab_fan}}</div>
+      </div>
+      <div class="column is-5">
+        <div id="ab_donut">{{template "ab_donut" .Outputs.ab_donut}}</div>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}

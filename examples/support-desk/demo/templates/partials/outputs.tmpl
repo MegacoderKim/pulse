@@ -1,0 +1,50 @@
+{{define "desk_kpis"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi"><div class="pulse-kpi-label">Open</div><div class="pulse-kpi-value pulse-kpi-warning">{{.Open}}</div></div>
+  <div class="pulse-kpi"><div class="pulse-kpi-label">In Progress</div><div class="pulse-kpi-value pulse-kpi-accent">{{.InProgress}}</div></div>
+  <div class="pulse-kpi"><div class="pulse-kpi-label">Active P1 SLA</div><div class="pulse-kpi-value pulse-kpi-danger">{{.ActiveP1}}</div></div>
+  <div class="pulse-kpi"><div class="pulse-kpi-label">Resolved</div><div class="pulse-kpi-value pulse-kpi-positive">{{.Resolved}}</div></div>
+</div>
+{{end}}
+
+{{define "ticket_list"}}
+{{$bp := .BasePath}}
+{{range .Tickets}}
+<div class="pulse-card mb-3">
+  <div class="is-flex is-justify-content-space-between is-align-items-center is-flex-wrap-wrap mb-2" style="gap:0.5rem;">
+    <div>
+      <span class="tag {{if eq .Priority "P1"}}is-danger{{else if eq .Priority "P2"}}is-warning{{else}}is-info{{end}} is-light mr-1">{{.Priority}}</span>
+      <code>{{.ID}}</code>
+      <strong class="ml-1">{{.Subject}}</strong>
+    </div>
+    <div>
+      <span class="tag is-light mr-1">SLA: {{.SLAText}}</span>
+      <span class="tag {{if eq .Status "resolved"}}is-success{{else if eq .Status "in_progress"}}is-info{{else}}is-warning{{end}} is-light">{{.Status}}</span>
+    </div>
+  </div>
+  <p class="is-size-7 has-text-grey mb-2">Customer: <strong>{{.Customer}}</strong></p>
+
+  <div class="buttons are-small mb-3">
+    <button type="button" class="button is-light" hx-post="{{$bp}}/_pulse/action/transition_ticket" hx-vals='{"id":"{{.ID}}","status":"in_progress"}' hx-swap="none">Start Work (Agent)</button>
+    <button type="button" class="button is-success is-light" hx-post="{{$bp}}/_pulse/action/transition_ticket" hx-vals='{"id":"{{.ID}}","status":"resolved"}' hx-swap="none">Resolve (Agent)</button>
+    <button type="button" class="button is-warning is-light" hx-post="{{$bp}}/_pulse/action/transition_ticket" hx-vals='{"id":"{{.ID}}","status":"open"}' hx-swap="none">Reopen (Agent)</button>
+  </div>
+
+  {{if .Comments}}
+  <div class="box p-2 mb-2" style="background:var(--pulse-surface-alt); border:1px solid var(--pulse-border); box-shadow:none;">
+    {{range .Comments}}
+    <p class="is-size-7 mb-1"><strong>{{.Author}}</strong> <span class="has-text-grey">({{.Time}})</span>: {{.Body}}</p>
+    {{end}}
+  </div>
+  {{end}}
+
+  <form class="field has-addons mb-0" hx-post="{{$bp}}/_pulse/action/reply_ticket" hx-swap="none">
+    <input type="hidden" name="id" value="{{.ID}}">
+    <div class="control is-expanded"><input class="input is-small" type="text" name="body" placeholder="Add a threaded reply…"></div>
+    <div class="control"><button type="submit" class="button is-small is-light">Reply</button></div>
+  </form>
+</div>
+{{else}}
+<div class="pulse-card"><p class="is-size-7 has-text-grey">No tickets match the current filter.</p></div>
+{{end}}
+{{end}}

@@ -1,0 +1,12 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Multi-Step Onboarding Wizard</h1>
+  <p class="is-size-7 has-text-grey">Four-step server-validated provisioning flow persisted in the Pulse session — try submitting an invalid email on Step 1 or refreshing mid-flow.</p>
+</div>
+
+<div class="columns is-centered">
+  <div class="column is-8">
+    <div id="wizard_panel">{{template "wizard_panel" .Outputs.wizard_panel}}</div>
+  </div>
+</div>
+{{end}}

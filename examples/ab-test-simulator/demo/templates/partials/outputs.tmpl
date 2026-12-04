@@ -1,0 +1,38 @@
+{{define "ab_kpis"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Sample / Variant</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{.SamplePerVariant}}</div>
+    <div class="pulse-kpi-sub">{{.TotalSample}} total ({{.Confidence}} conf.)</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Estimated Runtime</div>
+    <div class="pulse-kpi-value">{{.DaysRequired}} d</div>
+    <div class="pulse-kpi-sub">50/50 split · 80% power</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Target Conversion</div>
+    <div class="pulse-kpi-value pulse-kpi-positive">{{printf "%.2f" .VariantPct}}%</div>
+    <div class="pulse-kpi-sub">from {{printf "%.2f" .BaselinePct}}% baseline</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Monthly Rev Lift</div>
+    <div class="pulse-kpi-value">${{printf "%.0f" .MonthlyLiftRev}}</div>
+    <div class="pulse-kpi-sub">${{printf "%.0f" .AnnualLiftRev}}/yr projected</div>
+  </div>
+</div>
+{{end}}
+
+{{define "ab_fan"}}
+<div class="pulse-card">
+  <div class="pulse-card-title mb-2">12-Week Cumulative Revenue Lift ($k · P10–P90)</div>
+  <div class="pulse-chart-wrap">{{.FanSVG}}</div>
+</div>
+{{end}}
+
+{{define "ab_donut"}}
+<div class="pulse-card">
+  <div class="pulse-card-title mb-2">Monthly Conversion Share</div>
+  <div class="pulse-chart-wrap">{{.DonutSVG}}</div>
+</div>
+{{end}}
