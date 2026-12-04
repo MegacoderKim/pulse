@@ -13,12 +13,49 @@ import (
 
 // FileStore is a zero-dependency durable implementation of Store backed by
 // atomic JSON files on disk. Sessions survive process restarts and container
-// redeploys when mounted on a persistent volume.
+// redeploys when mounted on a persistent volume, and per-session lockfiles
+// serialize compare-and-swap updates across multiple FileStore handles and
+// processes sharing the same directory.
 type FileStore struct {
 	mu  sync.RWMutex
 	dir string
 	ttl time.Duration
 	now func() time.Time
+}
+
+const staleLockAge = 30 * time.Second
+
+func acquireFileLock(ctx context.Context, lockPath string) (func(), error) {
+	backoff := 200 * time.Microsecond
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		lf, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = lf.Close()
+			return func() {
+				_ = os.Remove(lockPath)
+			}, nil
+		}
+		if !os.IsExist(err) {
+			return nil, err
+		}
+		if info, statErr := os.Stat(lockPath); statErr == nil && time.Since(info.ModTime()) > staleLockAge {
+			_ = os.Remove(lockPath)
+			continue
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		if backoff < 5*time.Millisecond {
+			backoff *= 2
+		}
+	}
 }
 
 // FileOption configures a FileStore.
@@ -134,6 +171,12 @@ func (f *FileStore) saveInternal(ctx context.Context, checkVersion bool, expecte
 	cp.UpdatedAt = now
 	cp.ExpiresAt = now.Add(f.ttl)
 
+	unlock, err := acquireFileLock(ctx, p+".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -179,6 +222,7 @@ func (f *FileStore) saveInternal(ctx context.Context, checkVersion bool, expecte
 		return err
 	}
 	if err := os.Rename(tmpName, p); err != nil {
+		_ = os.Remove(tmpName)
 		return err
 	}
 
@@ -198,6 +242,12 @@ func (f *FileStore) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return nil
 	}
+	unlock, err := acquireFileLock(ctx, p+".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
