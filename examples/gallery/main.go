@@ -262,9 +262,13 @@ func buildGallery(dataDir string, devMode bool) (http.Handler, *app.App, func() 
 }
 
 func main() {
+	defaultDataDir := strings.TrimSpace(os.Getenv("PULSE_DATA_DIR"))
+	if defaultDataDir == "" {
+		defaultDataDir = filepath.Join(os.TempDir(), "pulse-gallery-data")
+	}
 	addr := flag.String("addr", ":8090", "HTTP listen address")
 	dev := flag.Bool("dev", os.Getenv("PULSE_DEV") == "1", "Enable dev mode")
-	dataDir := flag.String("data", filepath.Join(os.TempDir(), "pulse-gallery-data"), "Data directory for persistent FileStore demos")
+	dataDir := flag.String("data", defaultDataDir, "Data directory for persistent FileStore demos")
 	flag.Parse()
 
 	handler, _, cleanup, err := buildGallery(*dataDir, *dev)

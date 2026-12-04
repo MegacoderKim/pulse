@@ -78,4 +78,36 @@ func TestOIDCRBACPlaygroundFullPKCEFlowAndRBAC(t *testing.T) {
 	if !strings.Contains(string(logoutBody), "Anonymous") {
 		t.Fatalf("expected Anonymous after logout")
 	}
+
+	// 5. Public /idp/authorize rejects arbitrary external redirect_uri (no open redirect).
+	noRedirectClient := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	evilResp, err := noRedirectClient.Get(srv.URL + "/demos/oidc-rbac-playground/idp/authorize?redirect_uri=https://evil.example/cb&state=s1&code_challenge=c1")
+	if err != nil {
+		t.Fatalf("evil authorize request failed: %v", err)
+	}
+	_ = evilResp.Body.Close()
+	if evilResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for untrusted redirect_uri, got %d", evilResp.StatusCode)
+	}
+}
+
+func TestDefaultPublicOrigin(t *testing.T) {
+	t.Setenv("PULSE_PUBLIC_ORIGIN", "")
+	t.Setenv("FLY_APP_NAME", "demo-showcase")
+	if got := defaultPublicOrigin("/demos/oidc-rbac-playground"); got != "https://demo-showcase.fly.dev" {
+		t.Fatalf("expected Fly origin, got %q", got)
+	}
+
+	t.Setenv("PULSE_PUBLIC_ORIGIN", "https://demos.example.com/")
+	if got := defaultPublicOrigin("/demos/oidc-rbac-playground"); got != "https://demos.example.com" {
+		t.Fatalf("expected explicit PULSE_PUBLIC_ORIGIN to win, got %q", got)
+	}
+
+	t.Setenv("PULSE_PUBLIC_ORIGIN", "")
+	t.Setenv("FLY_APP_NAME", "bad/app")
+	if got := defaultPublicOrigin("/demos/oidc-rbac-playground"); got != "http://localhost:8090" {
+		t.Fatalf("expected invalid FLY_APP_NAME to fall back to localhost, got %q", got)
+	}
 }

@@ -7,3 +7,10 @@ mkdocs.yml
 *.out
 *.prof
 coverage.txt
+.env
+.env.local
+.fly.local.env
+fly.toml
+fly.*.toml
+*.fly.local.toml
+.fly/

@@ -110,6 +110,88 @@ docker compose --profile docs up --build
 
 ---
 
+## Deploy to Fly.io
+
+Pulse's single static binary (~20 MB Alpine container) runs cleanly on a single `shared-cpu-1x` (256 MB) Fly.io Machine with automatic HTTPS, zero Node.js runtime, and fast wake from suspend.
+
+### Option A: Deploy Your Own Pulse App (`pulse new`)
+
+From inside a project scaffolded with `pulse new my-ops-app`:
+
+```bash
+# 1. Authenticate once with Fly.io
+fly auth login
+
+# 2. Generate fly.toml without deploying yet (choose region & app name)
+fly launch --no-deploy --dockerfile Dockerfile
+
+# 3. Create a persistent Fly Volume for session.FileStore snapshots
+fly volumes create pulse_sessions --size 1 --region lhr
+
+# 4. Set a persistent 32+ byte HMAC cookie signing secret in Fly Secrets
+fly secrets set PULSE_COOKIE_SECRET="$(openssl rand -hex 32)"
+```
+
+Mount the volume and enable `/healthz` in your app's `fly.toml`:
+
+```toml
+[env]
+  PULSE_DATA_DIR = "/data/sessions"
+
+[[mounts]]
+  source = "pulse_sessions"
+  destination = "/data/sessions"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+```
+
+Then deploy with Fly's remote builder (no local Docker daemon required):
+
+```bash
+fly deploy --remote-only --ha=false
+```
+
+*(Using `auth/oidc` on Fly.io? Register `https://<your-app>.fly.dev/auth/callback` as an allowed redirect URI in your IdP and store `PULSE_OIDC_CLIENT_SECRET` via `fly secrets set`.)*
+
+### Option B: Deploy the 24-Example Gallery Showcase From Your Local Repo
+
+To publish a live showcase of all **24 interactive Pulse examples** under your own Fly.io account **without committing your personal Fly app name, org, or secrets** to git:
+
+1. Copy the generic env template to `.fly.local.env` (already ignored by `.gitignore` and `.dockerignore`):
+
+   ```bash
+   cp deploy/fly/fly.local.env.example .fly.local.env
+   ```
+
+2. Edit `.fly.local.env` with your globally unique `FLY_APP`, `FLY_ORG`, and `FLY_REGION` (keep `.fly.local.env` strictly local).
+
+3. Run the one-command local deploy helper:
+
+   ```bash
+   make deploy-fly
+   # or override inline without touching files:
+   # FLY_APP=my-pulse-showcase FLY_REGION=lhr ./scripts/deploy-fly-gallery.sh
+   ```
+
+What [`scripts/deploy-fly-gallery.sh`](https://github.com/MegacoderKim/pulse/blob/main/scripts/deploy-fly-gallery.sh) does:
+
+- Renders [`deploy/fly/fly.gallery.example.toml`](https://github.com/MegacoderKim/pulse/blob/main/deploy/fly/fly.gallery.example.toml) into a temporary file deleted automatically on exit — zero personal Fly config is ever written to tracked files.
+- Creates the Fly app if it does not exist yet and stages a fresh 32-byte `PULSE_COOKIE_SECRET` in Fly Secrets automatically on first deploy.
+- Builds the root `Dockerfile` with `APP=./examples/gallery` using `--remote-only --ha=false` (so one 256 MB Machine hosts all 24 demos, including consistent in-memory demo state and live SSE streams).
+- Automatically configures the embedded OIDC Playground (`/demos/oidc-rbac-playground/`) for `https://<FLY_APP>.fly.dev` via Fly's injected `FLY_APP_NAME` (or set `PULSE_PUBLIC_ORIGIN` in `.fly.local.env` when attaching a custom domain).
+
+---
+
 ## Production Deployment Checklist
 
 1. **Stable Cookie Signing Key:** Set a persistent 32+ byte secret in `PULSE_COOKIE_SECRET` (never regenerate it on deploy or existing session cookies become invalid).

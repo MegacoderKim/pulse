@@ -1,4 +1,4 @@
-.PHONY: test bench vet gallery gallery-dev examples examples-dev docs docs-build build
+.PHONY: test bench vet gallery gallery-dev examples examples-dev docs docs-build build deploy-fly
 
 test:
 	go test -race -timeout=60s -cover ./...
@@ -36,3 +36,6 @@ build:
 	go build -o bin/incident-console ./examples/incident-console
 	go build -o bin/multi-app ./examples/multi-app
 	go build -o bin/charts-studio ./examples/charts-studio
+
+deploy-fly:
+	./scripts/deploy-fly-gallery.sh

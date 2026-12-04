@@ -1,0 +1,34 @@
+# Generic Fly.io template for the Pulse 24-Example Gallery Hub.
+# Do NOT commit your personal Fly.io app name, org, or secrets into git.
+# Instead, copy deploy/fly/fly.local.env.example to .fly.local.env (gitignored)
+# and run: make deploy-fly
+
+app = "__FLY_APP__"
+primary_region = "__FLY_REGION__"
+
+[build]
+  dockerfile = "Dockerfile"
+  [build.args]
+    APP = "./examples/gallery"
+
+[env]
+  PULSE_DATA_DIR = "/data/sessions"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "__FLY_AUTO_STOP__"
+  auto_start_machines = true
+  min_machines_running = __FLY_MIN_MACHINES__
+  processes = ["app"]
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
+
+[[vm]]
+  size = "__FLY_VM_SIZE__"
+  memory = "__FLY_MEMORY__"
