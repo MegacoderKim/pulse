@@ -73,6 +73,7 @@ nav:
       - Charts & Dark Mode: guide/charts.md
       - Actions, Events, SSE & Auth: guide/actions-events-auth.md
       - OIDC Login & Roles: guide/oidc-auth.md
+      - SAML Sign-In via Keycloak: guide/saml-keycloak.md
       - PostgreSQL Persistence: guide/postgres-persistence.md
       - HTTP/JSON Connector: guide/http-json-connector.md
       - Security Hardening: guide/security.md
