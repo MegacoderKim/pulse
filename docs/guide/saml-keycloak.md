@@ -37,11 +37,18 @@ sequenceDiagram
 
 Pulse ships a pre-configured Keycloak realm template at [`deploy/keycloak/realm-pulse-saml-broker.json`](https://github.com/MegacoderKim/pulse/blob/main/deploy/keycloak/realm-pulse-saml-broker.json) and a starter Compose stack at [`deploy/keycloak/docker-compose.saml.yml`](https://github.com/MegacoderKim/pulse/blob/main/deploy/keycloak/docker-compose.saml.yml):
 
-1. Open Keycloak Admin Console → **Create Realm** → import `realm-pulse-saml-broker.json`.
-2. Under **Identity providers → `corp-saml-idp`**:
+1. Generate deployment-specific signing and OIDC client secrets and start the stack:
+   ```bash
+   export PULSE_COOKIE_SECRET="$(openssl rand -hex 32)"
+   export PULSE_OIDC_CLIENT_SECRET="$(openssl rand -hex 24)"
+   docker compose -f deploy/keycloak/docker-compose.saml.yml up --build
+   ```
+   `keycloak-realm-init` validates that `PULSE_OIDC_CLIENT_SECRET` is not a placeholder and provisions it into the imported realm, while `keycloak` and `incident-console` share one loopback network namespace so both the host browser and the console reach the exact same issuer URL (`http://127.0.0.1:8090/realms/pulse`).
+2. Or, for an existing Keycloak instance, open Keycloak Admin Console → **Create Realm** → import `realm-pulse-saml-broker.json`, then replace the `__PULSE_OIDC_CLIENT_SECRET__` client secret placeholder on `pulse-incident-console` with your deployment-specific secret.
+3. Under **Identity providers → `corp-saml-idp`**:
    - Paste your company IdP's **Single Sign-On Service URL**, **Single Logout Service URL**, **IdP Entity ID**, and **X.509 signing certificate** (or import your IdP's SAML metadata XML directly).
    - Keep **Want Assertions Signed = ON**, **Validate Signature = ON**, and **Sync Mode = FORCE** so group removals in your SAML IdP propagate on every sign-in.
-3. Export Keycloak's SAML SP metadata (`https://<keycloak>/realms/pulse/broker/corp-saml-idp/endpoint/descriptor`) and register it in your company SAML IdP, releasing `NameID` (email) and `memberOf` (groups).
+4. Export Keycloak's SAML SP metadata (`https://<keycloak>/realms/pulse/broker/corp-saml-idp/endpoint/descriptor`) and register it in your company SAML IdP, releasing `NameID` (email) and `memberOf` (groups).
 
 ### 2. Configure SAML Attribute-to-Role Mappers
 

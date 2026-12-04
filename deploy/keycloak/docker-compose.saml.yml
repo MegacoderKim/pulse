@@ -1,21 +1,57 @@
 # Local/staging Keycloak SAML-to-OIDC broker stack for Pulse Incident Console.
 #
+# Both the host browser and the incident-console container reach Keycloak through
+# ONE shared issuer URL (default: http://127.0.0.1:8090/realms/pulse), and
+# keycloak-realm-init provisions the deployment-specific PULSE_OIDC_CLIENT_SECRET
+# into the imported realm so Keycloak and Pulse share matching credentials.
+#
 # Usage:
 #   export PULSE_COOKIE_SECRET="$(openssl rand -hex 32)"
-#   export PULSE_OIDC_CLIENT_SECRET="replace-with-strong-client-secret"
+#   export PULSE_OIDC_CLIENT_SECRET="$(openssl rand -hex 24)"
 #   docker compose -f deploy/keycloak/docker-compose.saml.yml up --build
 services:
+  keycloak-realm-init:
+    image: alpine:3.24
+    restart: "no"
+    environment:
+      PULSE_OIDC_CLIENT_SECRET: "${PULSE_OIDC_CLIENT_SECRET:?Set PULSE_OIDC_CLIENT_SECRET (e.g. openssl rand -hex 24)}"
+    volumes:
+      - ./realm-pulse-saml-broker.json:/src/realm-pulse-saml-broker.json:ro
+      - ./render-realm.sh:/src/render-realm.sh:ro
+      - keycloak-import:/out
+    command: ["/bin/sh", "/src/render-realm.sh", "/src/realm-pulse-saml-broker.json", "/out/realm-pulse-saml-broker.json"]
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.1
-    command: ["start-dev", "--import-realm"]
+    depends_on:
+      keycloak-realm-init:
+        condition: service_completed_successfully
+    command: ["start-dev", "--import-realm", "--http-port=8090"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: "${KC_ADMIN_PASSWORD:-admin-dev-only}"
+      KC_HOSTNAME: "${KC_HOSTNAME:-http://127.0.0.1:8090}"
       KC_HOSTNAME_STRICT: "false"
     volumes:
-      - ./realm-pulse-saml-broker.json:/opt/keycloak/data/import/realm-pulse-saml-broker.json:ro
+      - keycloak-import:/opt/keycloak/data/import:ro
     ports:
-      - "127.0.0.1:8090:8080"
+      # Keycloak and incident-console share this network namespace so both the host
+      # browser and incident-console reach the exact same issuer URL on 127.0.0.1:8090.
+      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:8083:8083"
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8090 &&
+          printf 'GET /realms/pulse/.well-known/openid-configuration HTTP/1.1\r\nHost: 127.0.0.1:8090\r\nConnection: close\r\n\r\n' >&3 &&
+          IFS= read -r status <&3 &&
+          case "$$status" in *" 200 "*) exit 0;; *) exit 1;; esac
+      interval: 5s
+      timeout: 3s
+      retries: 40
     restart: unless-stopped
 
   postgres:
@@ -35,20 +71,29 @@ services:
     build:
       context: ../..
       dockerfile: adapters/postgres/Dockerfile
+    # Share keycloak's network namespace so PULSE_OIDC_ISSUER (http://127.0.0.1:8090/realms/pulse)
+    # is identically reachable from both the host browser and this container, while
+    # still reaching postgres:5432 over the Compose default network.
+    network_mode: "service:keycloak"
     depends_on:
       postgres:
         condition: service_healthy
       keycloak:
-        condition: service_started
+        condition: service_healthy
     environment:
       DATABASE_URL: postgres://pulse:pulse-dev-password@postgres:5432/pulse?sslmode=disable
+      PULSE_DATA_DIR: /data/sessions
       PULSE_COOKIE_SECRET: "${PULSE_COOKIE_SECRET:?Set PULSE_COOKIE_SECRET (openssl rand -hex 32)}"
       PULSE_OIDC_ISSUER: "${PULSE_OIDC_ISSUER:-http://127.0.0.1:8090/realms/pulse}"
       PULSE_OIDC_CLIENT_ID: "pulse-incident-console"
-      PULSE_OIDC_CLIENT_SECRET: "${PULSE_OIDC_CLIENT_SECRET:?Set PULSE_OIDC_CLIENT_SECRET}"
+      PULSE_OIDC_CLIENT_SECRET: "${PULSE_OIDC_CLIENT_SECRET:?Set PULSE_OIDC_CLIENT_SECRET (openssl rand -hex 24)}"
       PULSE_OIDC_REDIRECT_URL: "${PULSE_OIDC_REDIRECT_URL:-http://127.0.0.1:8083/auth/callback}"
       PULSE_OIDC_GROUPS_CLAIM: "realm_access.roles"
       PULSE_OIDC_ROLE_MAP: "pulse-admins=admin,pulse-operators=operator,pulse-viewers=viewer"
-    ports:
-      - "127.0.0.1:8083:8083"
+    volumes:
+      - pulse-saml-sessions:/data/sessions
     restart: unless-stopped
+
+volumes:
+  keycloak-import:
+  pulse-saml-sessions:
