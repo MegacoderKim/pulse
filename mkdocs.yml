@@ -81,3 +81,4 @@ nav:
       - Browserless Testing: guide/testing.md
       - Docker & Deployment: guide/docker-deployment.md
       - CLI Reference: reference/cli.md
+      - Contributing: contributing.md

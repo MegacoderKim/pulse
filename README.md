@@ -111,6 +111,12 @@ make docs    # mkdocs serve (http://127.0.0.1:8000)
 
 ---
 
+## Contributing
+
+All changes to `main` go through a focused Pull Request (one change per PR) verified by CI (`go test -race`, `mkdocs build --strict`, `govulncheck`, and `gosec`). See [CONTRIBUTING.md](CONTRIBUTING.md) for the full branch & PR workflow.
+
+---
+
 ## License
 
 [MIT](LICENSE)
