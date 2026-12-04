@@ -276,11 +276,18 @@ def fetch(url, data=None, headers=None):
         enc = urllib.parse.urlencode(data).encode("utf-8")
         hdrs.setdefault("Content-Type", "application/x-www-form-urlencoded")
     req = urllib.request.Request(url, data=enc, headers=hdrs)
-    with browser.open(req, timeout=20) as resp:
-        return resp.status, resp.geturl(), resp.read().decode("utf-8", errors="replace")
+    try:
+        with browser.open(req, timeout=20) as resp:
+            return resp.status, resp.geturl(), resp.read().decode("utf-8", errors="replace"), resp.headers.get_all("Set-Cookie") or []
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        print(f"   [ERR] HTTP {e.code} on {req.full_url} (cookies={[(c.name, c.domain, c.path, c.secure) for c in jar]}):", file=sys.stderr)
+        print(err_body[:800], file=sys.stderr)
+        raise
 
 # 1. GET / -> redirects to /auth/login -> Keycloak pulse login page.
-st, cur_url, html = fetch(f"{APP_BASE}/")
+st, cur_url, html, set_cookies = fetch(f"{APP_BASE}/")
+print(f"   [DBG] Step 1 landed on {cur_url} set_cookies={set_cookies} jar={[(c.name, c.domain, c.path, c.secure) for c in jar]}")
 assert st == 200 and "/realms/pulse/" in cur_url, f"expected pulse login page, got {st} {cur_url}"
 
 parser = FormAndLinkParser()
@@ -288,9 +295,10 @@ parser.feed(html)
 broker_href = next((href for lid, href in parser.links if "corp-saml-idp" in lid or "/broker/corp-saml-idp/" in href), None)
 assert broker_href, f"corp-saml-idp broker link not found on {cur_url}"
 broker_url = urllib.parse.urljoin(cur_url, broker_href)
+print(f"   [DBG] Step 2 broker_url={broker_url}")
 
 # 2. Click corp-saml-idp -> Keycloak sends SAML AuthnRequest -> lands on corp-saml-sim login form.
-st, cur_url, html = fetch(broker_url)
+st, cur_url, html, _ = fetch(broker_url)
 assert st == 200 and "/realms/corp-saml-sim/" in cur_url, f"expected SAML IdP login page, got {st} {cur_url}"
 
 parser = FormAndLinkParser()
@@ -302,7 +310,7 @@ assert login_form, f"SAML IdP login form not found on {cur_url}"
 form_data = dict(login_form["inputs"])
 form_data["username"] = "alice@corp.example"
 form_data["password"] = "AlicePass123!"
-st, cur_url, html = fetch(urllib.parse.urljoin(cur_url, login_form["action"]), data=form_data)
+st, cur_url, html, _ = fetch(urllib.parse.urljoin(cur_url, login_form["action"]), data=form_data)
 assert st == 200, f"SAML IdP login failed: {st} {cur_url}"
 
 parser = FormAndLinkParser()
@@ -312,7 +320,7 @@ assert saml_form is not None, f"expected signed SAMLResponse auto-POST form, lan
 print("   [OK] Received signed SAML 2.0 SAMLResponse from SAML IdP")
 
 # 4. Submit SAMLResponse to Keycloak pulse broker endpoint.
-st, cur_url, html = fetch(urllib.parse.urljoin(cur_url, saml_form["action"]), data=saml_form["inputs"])
+st, cur_url, html, _ = fetch(urllib.parse.urljoin(cur_url, saml_form["action"]), data=saml_form["inputs"])
 
 # Handle Keycloak First Broker Login "Update Account Information" review form if presented.
 if "/realms/pulse/" in cur_url:
@@ -325,7 +333,7 @@ if "/realms/pulse/" in cur_url:
     profile.setdefault("firstName", "Alice")
     profile.setdefault("lastName", "Ops")
     profile.setdefault("username", "alice@corp.example")
-    st, cur_url, html = fetch(urllib.parse.urljoin(cur_url, review_form["action"]), data=profile)
+    st, cur_url, html, _ = fetch(urllib.parse.urljoin(cur_url, review_form["action"]), data=profile)
 
 # 5. Should now be back on Incident Console / with authenticated operator session!
 assert st == 200 and cur_url.rstrip("/") == APP_BASE, f"expected authenticated landing on {APP_BASE}, got {st} {cur_url}\n{html[:500]}"
