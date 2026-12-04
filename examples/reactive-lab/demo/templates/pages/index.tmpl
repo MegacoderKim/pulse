@@ -35,9 +35,9 @@
         <input class="pulse-range" type="range" name="offset" min="0" max="50" value="{{.Inputs.offset}}"
           hx-post="{{.BasePath}}/_pulse/input/offset" hx-trigger="input changed delay:80ms" hx-swap="none">
       </div>
-      <button type="button" class="button is-small is-primary is-fullwidth"
+      <button type="button" class="button is-small is-primary is-fullwidth" style="white-space:normal; height:auto;"
         hx-post="{{.BasePath}}/_pulse/action/batch_spike" hx-swap="none">
-        ⚡ Atomic Batch: Mutate All 3 Signals
+        ⚡ Atomic Batch: Mutate 3 Signals
       </button>
     </div>
 

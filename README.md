@@ -128,23 +128,24 @@ Every `pulse new` project also includes a production `Dockerfile`, `docker-compo
 
 ---
 
-## Run All 6 Examples Locally
+## Explore All 24 Interactive Examples
+
+Launch the unified **Examples Gallery Hub** — a single zero-dependency Go binary mounting all **24 live showcase apps** under `/demos/<slug>/` with instant search, category tabs, Light/Dark mode, and manifest links:
 
 ```bash
-# Launch all 6 examples at once (Ctrl-C stops all of them cleanly)
-make examples
-# or with Docker:
-docker compose up --build
+# Browse all 24 live examples on http://localhost:8090
+go run ./examples/gallery
+# or: make gallery
 ```
 
-| # | Example | Local URL | Capabilities Showcased |
-|---:|---|---|---|
-| 1 | **Incident Ops Console** | `http://127.0.0.1:8083` | Role-guarded RBAC Actions, transactional PostgreSQL/memory store, OIDC auth, namespaced SLA cards |
-| 2 | **Population Projection** | `http://localhost:8080` | Memoized SVG chart, 8 selective OOB outputs, dark mode, live trace & DAG SVG |
-| 3 | **SSE Background Task Runner** | `http://localhost:8081` | Non-blocking `reactive.Task[T]` Monte Carlo simulation + live SSE progress |
-| 4 | **CSV Data Explorer** | `http://localhost:8082` | Multipart CSV upload Action, live filter/sort table, category bars |
-| 5 | **Multi-App Suite** | `http://localhost:8084` | `/pricing/` & `/capacity/` multi-mount, durable `FileStore`, URL bookmarks, `/metrics` |
-| 6 | **Charts Studio** | `http://localhost:8085` | 6 complex SVG charts (Candlestick+SMA+Volume, Forecast Fan, 7×24 Heatmap, OLS Bubble Scatter, Waterfall, Donut) + Dark Mode |
+| Category | Count | Highlights |
+|---|---:|---|
+| **Start Simple & Core** | 6 | `hello-histogram`, `reactive-lab` (diamond DAG + `Batch` + `Effect`), `inputs-cookbook` (all 5 types + 422 + `BookmarkURL`), `htmx-patterns`, `layouts-theming`, `composable-modules` |
+| **Platform Extensions** | 7 | `events-workspace` (`events.Bus`), `security-hardening` (`RateLimiter` 429 + CSP), `oidc-rbac-playground` (live loopback PKCE S256 + RS256 JWKS), `session-cas-replicas` (`CASStore`), `telemetry-monitor` (`/metrics` + SSE), `agent-mcp-workbench` (MCP + `AuditLog`), `http-webhook-connector` (REST retries + HMAC webhooks) |
+| **Real-World Business Apps** | 6 | `incident-console`, `expense-approvals` (RBAC + CSV), `support-desk` (ticketing + SSE), `inventory-invoicing` (CRUD + print invoice), `onboarding-wizard` (4-step validation), `multi-app` |
+| **Analytics & Visualization** | 5 | `charts-studio` (6 zero-JS SVG charts), `population`, `ab-test-simulator` (power calculator + `FanBand`), `csv-explorer` (multipart upload), `task-stream` (`reactive.Task[T]` + SSE) |
+
+See the full [Examples Gallery](docs/examples/gallery.md) for standalone commands (`go run ./examples/<slug>`), ports, and Docker Compose profiles (`make examples` / `docker compose up --build`).
 
 ---
 

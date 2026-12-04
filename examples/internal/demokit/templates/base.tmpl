@@ -8,34 +8,41 @@
   <link rel="stylesheet" href="{{.BasePath}}/_pulse/assets/pulse.css">
   <script src="{{.BasePath}}/_pulse/assets/pulse.js"></script>
   <script src="{{.BasePath}}/_pulse/assets/htmx.min.js" defer></script>
+  <style>
+    .pulse-nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      padding: 0.65rem 1rem;
+    }
+    .pulse-nav-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+    .pulse-card-header { flex-wrap: wrap; }
+  </style>
   {{block "head_extra" .}}{{end}}
 </head>
 <body>
-  <nav class="navbar pulse-navbar">
-    <div class="container is-max-widescreen">
-      <div class="navbar-brand">
+  <nav class="pulse-navbar">
+    <div class="container is-max-widescreen pulse-nav-inner">
+      <div class="pulse-nav-group">
         {{if .BasePath}}
-        <a class="navbar-item is-size-7 has-text-weight-semibold" href="/">← All Examples</a>
+        <a class="button is-small is-light has-text-weight-semibold" href="/">← All Examples</a>
         {{end}}
-        <a class="navbar-item" href="{{if .BasePath}}{{.BasePath}}/{{else}}/{{end}}">
+        <a href="{{if .BasePath}}{{.BasePath}}/{{else}}/{{end}}">
           <span class="pulse-brand-badge"><span class="pulse-brand-dot"></span><span>{{.AppName}}</span></span>
         </a>
       </div>
-      <div class="navbar-menu is-active">
-        <div class="navbar-end">
-          <div class="navbar-item">
-            <span id="pulse-trace-pill" class="pulse-pill pulse-pill-muted">Epoch {{.Graph.Epoch}} · {{len .Graph.Nodes}} nodes</span>
-          </div>
-          <div class="navbar-item">
-            <button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button>
-          </div>
-          <div class="navbar-item">
-            <a class="button is-small is-light" href="{{.BasePath}}/_pulse/manifest" target="_blank">Manifest</a>
-          </div>
-          <div class="navbar-item">
-            <button type="button" class="button is-small is-light" hx-post="{{.BasePath}}/_pulse/reset" hx-swap="none">Reset</button>
-          </div>
-        </div>
+      <div class="pulse-nav-group">
+        <span id="pulse-trace-pill" class="pulse-pill pulse-pill-muted">Epoch {{.Graph.Epoch}} · {{len .Graph.Nodes}} nodes</span>
+        <button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button>
+        <a class="button is-small is-light" href="{{.BasePath}}/_pulse/manifest" target="_blank">Manifest</a>
+        <button type="button" class="button is-small is-light" hx-post="{{.BasePath}}/_pulse/reset" hx-swap="none">Reset</button>
       </div>
     </div>
   </nav>

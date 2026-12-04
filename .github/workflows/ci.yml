@@ -32,16 +32,17 @@ jobs:
       - name: Reactive Kernel Benchmark Smoke
         run: go test -run=^$ -bench=. -benchtime=200ms -benchmem ./reactive/...
 
-      - name: Build CLI & All 6 Examples (Linux + macOS Cross-Compile Check)
+      - name: Build CLI, Gallery Hub & All 24 Examples (Linux + macOS Cross-Compile Check)
         run: |
           go build ./cmd/pulse
-          go build ./examples/population
-          go build ./examples/task-stream
-          go build ./examples/csv-explorer
-          go build ./examples/incident-console
-          go build ./examples/multi-app
-          go build ./examples/charts-studio
-          GOOS=darwin GOARCH=arm64 go build ./cmd/pulse ./examples/population ./examples/charts-studio
+          go build ./examples/gallery
+          for d in examples/*/; do
+            if [ -f "${d}main.go" ]; then
+              echo "Building ./${d%/}"
+              go build "./${d%/}"
+            fi
+          done
+          GOOS=darwin GOARCH=arm64 go build ./cmd/pulse ./examples/gallery ./examples/population ./examples/charts-studio
 
       - name: Smoke-Test pulse new Outside Repo (Released & Untagged Candidate)
         run: |

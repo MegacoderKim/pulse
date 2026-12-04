@@ -6,9 +6,9 @@
         <span class="pulse-card-title">Active Incidents (Role-Guarded Actions)</span>
         <div class="is-flex is-align-items-center" style="gap:0.5rem;">
           <span id="live-sync-badge" class="tag is-success is-light is-small" title="Live cross-session updates via SSE">● Live</span>
-          <button type="button" class="button is-small is-light" title="Refresh incidents and audit history" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">↻ Refresh</button>
+          <button type="button" class="button is-small is-light" title="Refresh incidents and audit history" hx-post="{{basePath}}/_pulse/action/refresh_incidents" hx-swap="none">↻ Refresh</button>
           <div class="select is-small">
-            <select name="severity" hx-post="/_pulse/input/severity" hx-trigger="change" hx-swap="none">
+            <select name="severity" hx-post="{{basePath}}/_pulse/input/severity" hx-trigger="change" hx-swap="none">
               <option value="all" {{if eq .Inputs.severity "all"}}selected{{end}}>All Severities</option>
               <option value="SEV-1" {{if eq .Inputs.severity "SEV-1"}}selected{{end}}>SEV-1</option>
               <option value="SEV-2" {{if eq .Inputs.severity "SEV-2"}}selected{{end}}>SEV-2</option>
@@ -32,14 +32,14 @@
       <div class="pulse-control-group">
         <label class="pulse-control-label">US-East Target (%)</label>
         <input class="pulse-range mt-1" type="range" name="us_east__target" min="95" max="99.99" step="0.05" value="{{.Inputs.us_east__target}}"
-          hx-post="/_pulse/input/us_east__target" hx-trigger="input changed delay:100ms" hx-swap="none">
+          hx-post="{{basePath}}/_pulse/input/us_east__target" hx-trigger="input changed delay:100ms" hx-swap="none">
       </div>
       <div id="us_east__budget" class="mb-4">{{template "sla_card" .Outputs.us_east__budget}}</div>
 
       <div class="pulse-control-group">
         <label class="pulse-control-label">EU-West Target (%)</label>
         <input class="pulse-range mt-1" type="range" name="eu_west__target" min="95" max="99.99" step="0.05" value="{{.Inputs.eu_west__target}}"
-          hx-post="/_pulse/input/eu_west__target" hx-trigger="input changed delay:100ms" hx-swap="none">
+          hx-post="{{basePath}}/_pulse/input/eu_west__target" hx-trigger="input changed delay:100ms" hx-swap="none">
       </div>
       <div id="eu_west__budget">{{template "sla_card" .Outputs.eu_west__budget}}</div>
     </div>
@@ -68,11 +68,11 @@
     if (typeof htmx === "undefined") return;
     if (refreshTimer) clearTimeout(refreshTimer);
     refreshTimer = setTimeout(function() {
-      htmx.ajax("POST", "/_pulse/action/refresh_incidents", {swap: "none"});
+      htmx.ajax("POST", "{{basePath}}/_pulse/action/refresh_incidents", {swap: "none"});
     }, 50);
   }
 
-  var es = new EventSource("/events");
+  var es = new EventSource("{{basePath}}/events");
   es.addEventListener("connected", function() {
     if (badge) {
       badge.textContent = "● Live";

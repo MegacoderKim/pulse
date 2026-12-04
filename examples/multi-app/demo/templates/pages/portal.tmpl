@@ -1,0 +1,20 @@
+{{define "content"}}
+<h1 class="title is-4 mb-2">Multi-App Pulse Suite</h1>
+<p class="subtitle is-6 has-text-grey mb-5">Two independent Pulse apps mounted under one <code>net/http</code> server with durable <code>session.FileStore</code>, bookmarkable URLs, and shared Prometheus <code>/metrics</code>.</p>
+<div class="columns">
+  <div class="column">
+    <div class="pulse-card">
+      <h2 class="title is-5 mb-2">SaaS Pricing Estimator</h2>
+      <p class="is-size-7 has-text-grey mb-4">Mounted at <code>/pricing/</code> with shareable URL query state (e.g. <code>?seats=80&amp;tier=enterprise</code>).</p>
+      <a class="button is-primary is-small" href="{{suitePrefix}}/pricing/">Open Pricing App</a>
+    </div>
+  </div>
+  <div class="column">
+    <div class="pulse-card">
+      <h2 class="title is-5 mb-2">Cluster Capacity Planner</h2>
+      <p class="is-size-7 has-text-grey mb-4">Mounted at <code>/capacity/</code> with independent reactive graph &amp; persistent file session storage.</p>
+      <a class="button is-link is-small" href="{{suitePrefix}}/capacity/">Open Capacity App</a>
+    </div>
+  </div>
+</div>
+{{end}}

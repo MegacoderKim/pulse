@@ -35,6 +35,7 @@ var embeddedTemplates embed.FS
 type Config struct {
 	DevMode       bool
 	AllowDemoAuth bool // Explicit local-development opt-in for demo role switcher cookie/header.
+	BasePath      string
 	Store         store.Repository
 	PageSize      int
 	SessionStore  session.Store
@@ -104,6 +105,7 @@ type IncidentModule struct {
 	repo          store.Repository
 	pageSize      int
 	allowDemoAuth bool
+	basePath      string
 	changeSeq     atomic.Uint64
 }
 
@@ -257,15 +259,23 @@ func (m *IncidentModule) Mount(a *app.App) error {
 				role = "operator"
 			}
 			_, _ = a.RotateSession(w, r)
+			cookiePath := m.basePath
+			if cookiePath == "" {
+				cookiePath = "/"
+			}
 			http.SetCookie(w, &http.Cookie{
 				Name:     "pulse_demo_role",
 				Value:    role,
-				Path:     "/",
+				Path:     cookiePath,
 				HttpOnly: true,
 				Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
 				SameSite: http.SameSiteLaxMode,
 			})
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			redirectTarget := m.basePath + "/"
+			if m.basePath == "" {
+				redirectTarget = "/"
+			}
+			http.Redirect(w, r, redirectTarget, http.StatusSeeOther)
 		}))
 	}
 	return nil
@@ -287,6 +297,11 @@ func BuildApp(cfg Config) (*app.App, error) {
 		logoutPath = cfg.OIDC.LogoutPath()
 	}
 
+	basePath := strings.TrimRight(strings.TrimSpace(cfg.BasePath), "/")
+	if basePath != "" && !strings.HasPrefix(basePath, "/") {
+		basePath = "/" + basePath
+	}
+
 	sub, err := fs.Sub(embeddedTemplates, "templates")
 	if err != nil {
 		return nil, err
@@ -297,6 +312,7 @@ func BuildApp(cfg Config) (*app.App, error) {
 		Funcs: template.FuncMap{
 			"allowDemoAuth":  func() bool { return allowDemo },
 			"oidcLogoutPath": func() string { return logoutPath },
+			"basePath":       func() string { return basePath },
 		},
 	})
 	if err != nil {
@@ -332,6 +348,7 @@ func BuildApp(cfg Config) (*app.App, error) {
 		Name:           "Pulse — Incident Ops Console",
 		Version:        "0.5.0",
 		Description:    "Internal operations console with role-guarded Server Actions, transactional audit persistence, bounded pagination, and namespaced multi-region SLA modules.",
+		BasePath:       basePath,
 		Renderer:       renderer,
 		SessionStore:   cfg.SessionStore,
 		CookieCodec:    cfg.CookieCodec,
@@ -348,7 +365,7 @@ func BuildApp(cfg Config) (*app.App, error) {
 	}
 
 	for _, mod := range []app.Module{
-		&IncidentModule{repo: repo, pageSize: pageSize, allowDemoAuth: allowDemo},
+		&IncidentModule{repo: repo, pageSize: pageSize, allowDemoAuth: allowDemo, basePath: basePath},
 		&RegionSLAModule{ns: app.NewNamespace("us_east"), label: "US-East"},
 		&RegionSLAModule{ns: app.NewNamespace("eu_west"), label: "EU-West"},
 	} {

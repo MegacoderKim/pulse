@@ -1,0 +1,160 @@
+{{define "content"}}
+<div class="columns is-variable is-5">
+  <!-- Left column: Typed Reactive Controls -->
+  <div class="column is-4-desktop is-12-tablet">
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Model Inputs</span>
+        <span id="pulse-spinner" class="pulse-indicator">Recomputing…</span>
+      </div>
+
+      <!-- Starting Population -->
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="input-base-pop">Starting Population (M)</label>
+          <span class="pulse-control-value" id="val_base_pop">{{template "control_value" .Outputs.val_base_pop}}</span>
+        </div>
+        <input
+          id="input-base-pop"
+          class="pulse-range"
+          type="range"
+          name="base_pop"
+          min="1"
+          max="300"
+          step="0.5"
+          value="{{.Inputs.base_pop}}"
+          hx-post="{{.BasePath}}/_pulse/input/base_pop"
+          hx-trigger="input changed delay:120ms"
+          hx-swap="none"
+          hx-indicator="#pulse-spinner">
+        <div id="error-base_pop"></div>
+      </div>
+
+      <!-- Annual Growth Rate -->
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="input-growth-rate">Annual Growth Rate (%)</label>
+          <span class="pulse-control-value" id="val_growth_rate">{{template "control_value" .Outputs.val_growth_rate}}</span>
+        </div>
+        <input
+          id="input-growth-rate"
+          class="pulse-range"
+          type="range"
+          name="growth_rate"
+          min="-3.0"
+          max="6.0"
+          step="0.1"
+          value="{{.Inputs.growth_rate}}"
+          hx-post="{{.BasePath}}/_pulse/input/growth_rate"
+          hx-trigger="input changed delay:120ms"
+          hx-swap="none"
+          hx-indicator="#pulse-spinner">
+        <div id="error-growth_rate"></div>
+      </div>
+
+      <!-- Net Migration -->
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="input-net-migration">Net Migration (K/yr)</label>
+          <span class="pulse-control-value" id="val_net_migration">{{template "control_value" .Outputs.val_net_migration}}</span>
+        </div>
+        <input
+          id="input-net-migration"
+          class="pulse-range"
+          type="range"
+          name="net_migration"
+          min="-500"
+          max="500"
+          step="5"
+          value="{{.Inputs.net_migration}}"
+          hx-post="{{.BasePath}}/_pulse/input/net_migration"
+          hx-trigger="input changed delay:120ms"
+          hx-swap="none"
+          hx-indicator="#pulse-spinner">
+        <div id="error-net_migration"></div>
+      </div>
+
+      <!-- Horizon -->
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="input-horizon">Projection Horizon</label>
+          <span class="pulse-control-value" id="val_horizon">{{template "control_value" .Outputs.val_horizon}}</span>
+        </div>
+        <input
+          id="input-horizon"
+          class="pulse-range"
+          type="range"
+          name="horizon"
+          min="5"
+          max="80"
+          step="5"
+          value="{{.Inputs.horizon}}"
+          hx-post="{{.BasePath}}/_pulse/input/horizon"
+          hx-trigger="input changed delay:120ms"
+          hx-swap="none"
+          hx-indicator="#pulse-spinner">
+        <div id="error-horizon"></div>
+      </div>
+
+      <!-- Scenario Selector -->
+      <div class="pulse-control-group mb-0">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="input-scenario">Demographic Scenario</label>
+        </div>
+        <div class="select is-fullwidth is-small">
+          <select
+            id="input-scenario"
+            name="scenario"
+            hx-post="{{.BasePath}}/_pulse/input/scenario"
+            hx-trigger="change"
+            hx-swap="none"
+            hx-indicator="#pulse-spinner">
+            <option value="baseline" {{if eq .Inputs.scenario "baseline"}}selected{{end}}>Steady Baseline</option>
+            <option value="demographic_dividend" {{if eq .Inputs.scenario "demographic_dividend"}}selected{{end}}>Demographic Dividend</option>
+            <option value="urban_acceleration" {{if eq .Inputs.scenario "urban_acceleration"}}selected{{end}}>Urban Acceleration</option>
+            <option value="aging_transition" {{if eq .Inputs.scenario "aging_transition"}}selected{{end}}>Rapid Aging Transition</option>
+          </select>
+        </div>
+        <div id="error-scenario"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right column: Reactive Analytical Outputs -->
+  <div class="column is-8-desktop is-12-tablet">
+    <div id="kpi_cards" class="mb-4">
+      {{template "kpi_cards" .Outputs.kpi_cards}}
+    </div>
+
+    <div id="scenario_insight" class="mb-4">
+      {{template "scenario_insight" .Outputs.scenario_insight}}
+    </div>
+
+    <div id="projection_chart" class="pulse-card mb-4">
+      {{template "projection_chart" .Outputs.projection_chart}}
+    </div>
+
+    <div id="milestone_table" class="pulse-card">
+      {{template "milestone_table" .Outputs.milestone_table}}
+    </div>
+  </div>
+</div>
+
+<!-- Full-width Reactive Dependency Graph Inspector (Server-rendered SVG + Mermaid source) -->
+<details class="pulse-card mt-5">
+  <summary class="pulse-card-title" style="cursor:pointer;">
+    Reactive Dependency Graph ({{len .Graph.Nodes}} nodes · {{len .Graph.Edges}} edges)
+  </summary>
+  <p class="is-size-7 has-text-grey mt-2 mb-3">
+    Every input posts to <code>/_pulse/input/{name}</code>. Pulse computes <code>projection_model</code> once per change and returns only invalidated regions via HTMX OOB swaps.
+  </p>
+  <div class="pulse-chart-wrap mb-3">{{.GraphSVG}}</div>
+  <details>
+    <summary class="is-size-7 has-text-grey" style="cursor:pointer;">Raw Mermaid source</summary>
+    <pre class="pulse-graph-pre mt-2">{{.Mermaid}}</pre>
+  </details>
+  <p class="is-size-7 has-text-grey mt-2">
+    Session: <code>{{slice .SessionID 0 12}}…</code> · Full schema: <a href="{{.BasePath}}/_pulse/manifest" target="_blank"><code>/_pulse/manifest</code></a>
+  </p>
+</details>
+{{end}}

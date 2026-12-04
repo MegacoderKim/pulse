@@ -2,49 +2,18 @@ package main
 
 import (
 	"context"
-	"embed"
 	"flag"
-	"io/fs"
 	"log/slog"
 	"os"
 	"time"
 
 	"github.com/MegacoderKim/pulse/app"
-	"github.com/MegacoderKim/pulse/reactive"
-	"github.com/MegacoderKim/pulse/render"
-	"github.com/MegacoderKim/pulse/sse"
+	"github.com/MegacoderKim/pulse/examples/internal/demokit"
+	"github.com/MegacoderKim/pulse/examples/task-stream/demo"
 )
 
-//go:embed templates/*
-var embeddedTemplates embed.FS
-
-func buildApp(devMode bool, stepDelay time.Duration) (*app.App, *TaskStreamModule, error) {
-	sub, err := fs.Sub(embeddedTemplates, "templates")
-	if err != nil {
-		return nil, nil, err
-	}
-	renderer, err := render.NewTemplateRenderer(render.Config{FS: sub, Reload: devMode})
-	if err != nil {
-		return nil, nil, err
-	}
-
-	mod := &TaskStreamModule{
-		broker: sse.NewBroker(),
-		tasks:  make(map[string]*reactive.Task[SimSummary]),
-		stepMs: stepDelay,
-	}
-	a := app.New(app.Config{
-		Name:           "Pulse — SSE Background Task Runner",
-		Version:        "0.2.0",
-		Description:    "Demonstrates non-blocking reactive.Task[T] Monte Carlo simulations with live SSE progress streaming and server Actions.",
-		Renderer:       renderer,
-		DevMode:        devMode,
-		EnableManifest: true,
-	})
-	if err := a.Mount(mod); err != nil {
-		return nil, nil, err
-	}
-	return a, mod, nil
+func buildApp(devMode bool, stepDelay time.Duration) (*app.App, *demo.TaskStreamModule, error) {
+	return demo.BuildApp(demokit.Options{DevMode: devMode}, stepDelay)
 }
 
 func main() {

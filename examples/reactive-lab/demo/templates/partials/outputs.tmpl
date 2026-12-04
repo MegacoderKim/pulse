@@ -42,7 +42,8 @@
 {{define "effect_log"}}
 <div class="pulse-card" style="height:100%;">
   <div class="pulse-card-title mb-3">reactive.Effect Trace</div>
-  <table class="table is-narrow is-fullwidth is-size-7 pulse-table">
+  <div class="table-container mb-0">
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
     <thead><tr><th>Run</th><th>Epoch</th><th>Total</th><th>Detail</th></tr></thead>
     <tbody>
       {{range .Entries}}
@@ -50,6 +51,7 @@
       {{end}}
     </tbody>
   </table>
+  </div>
 </div>
 {{end}}
 

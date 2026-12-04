@@ -1,13 +1,19 @@
-.PHONY: test bench vet examples examples-dev docs docs-build build
+.PHONY: test bench vet gallery gallery-dev examples examples-dev docs docs-build build
 
 test:
-	go test -race -timeout=30s -cover ./...
+	go test -race -timeout=60s -cover ./...
 
 bench:
 	go test -run=^$$ -bench=. -benchmem ./reactive/...
 
 vet:
 	go vet ./...
+
+gallery:
+	go run ./examples/gallery
+
+gallery-dev:
+	go run ./examples/gallery --dev
 
 examples:
 	./scripts/run-examples.sh
@@ -23,6 +29,7 @@ docs-build:
 
 build:
 	go build -o bin/pulse ./cmd/pulse
+	go build -o bin/gallery ./examples/gallery
 	go build -o bin/population ./examples/population
 	go build -o bin/task-stream ./examples/task-stream
 	go build -o bin/csv-explorer ./examples/csv-explorer

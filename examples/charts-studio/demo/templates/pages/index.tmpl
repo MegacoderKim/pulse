@@ -1,0 +1,134 @@
+{{define "content"}}
+<div class="columns is-variable is-5">
+  <!-- Left controls column grouped by independent reactive subgraphs -->
+  <div class="column is-3-desktop is-12-tablet">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">1. Market OHLCV</span>
+        <span id="pulse-spinner" class="pulse-indicator">Updating…</span>
+      </div>
+
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Ticker</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="ticker" hx-post="{{.BasePath}}/_pulse/input/ticker" hx-trigger="change" hx-swap="none" hx-indicator="#pulse-spinner">
+            <option value="PULSE" {{if eq .Inputs.ticker "PULSE"}}selected{{end}}>PULSE (Tech Index)</option>
+            <option value="NEON" {{if eq .Inputs.ticker "NEON"}}selected{{end}}>NEON (Cloud Infra)</option>
+            <option value="ORBIT" {{if eq .Inputs.ticker "ORBIT"}}selected{{end}}>ORBIT (High Beta)</option>
+            <option value="QUARTZ" {{if eq .Inputs.ticker "QUARTZ"}}selected{{end}}>QUARTZ (Low Vol)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Sessions</label>
+          <span id="val_candles" class="pulse-control-value">{{template "val_badge" .Outputs.val_candles}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="candles" min="15" max="60" step="3" value="{{.Inputs.candles}}"
+          hx-post="{{.BasePath}}/_pulse/input/candles" hx-trigger="input changed delay:100ms" hx-swap="none">
+      </div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Fast SMA</label>
+          <span id="val_sma_fast" class="pulse-control-value">{{template "val_badge" .Outputs.val_sma_fast}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="sma_fast" min="2" max="12" step="1" value="{{.Inputs.sma_fast}}"
+          hx-post="{{.BasePath}}/_pulse/input/sma_fast" hx-trigger="input changed delay:100ms" hx-swap="none">
+      </div>
+
+      <div class="pulse-control-group mb-0">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Slow SMA</label>
+          <span id="val_sma_slow" class="pulse-control-value">{{template "val_badge" .Outputs.val_sma_slow}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="sma_slow" min="8" max="30" step="1" value="{{.Inputs.sma_slow}}"
+          hx-post="{{.BasePath}}/_pulse/input/sma_slow" hx-trigger="input changed delay:100ms" hx-swap="none">
+      </div>
+    </div>
+
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header"><span class="pulse-card-title">2. Revenue &amp; Forecast</span></div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Annual Growth</label>
+          <span id="val_growth" class="pulse-control-value">{{template "val_badge" .Outputs.val_growth}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="growth" min="-5" max="30" step="1" value="{{.Inputs.growth}}"
+          hx-post="{{.BasePath}}/_pulse/input/growth" hx-trigger="input changed delay:100ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group mb-0">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Uncertainty Band</label>
+          <span id="val_uncertainty" class="pulse-control-value">{{template "val_badge" .Outputs.val_uncertainty}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="uncertainty" min="5" max="35" step="1" value="{{.Inputs.uncertainty}}"
+          hx-post="{{.BasePath}}/_pulse/input/uncertainty" hx-trigger="input changed delay:100ms" hx-swap="none">
+      </div>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header"><span class="pulse-card-title">3. Systems Telemetry</span></div>
+      <div class="pulse-control-group mb-0">
+        <label class="pulse-control-label">Traffic Load Profile</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="load_profile" hx-post="{{.BasePath}}/_pulse/input/load_profile" hx-trigger="change" hx-swap="none">
+            <option value="business_hours" {{if eq .Inputs.load_profile "business_hours"}}selected{{end}}>Business Hours Peak</option>
+            <option value="global_24x7" {{if eq .Inputs.load_profile "global_24x7"}}selected{{end}}>Global 24×7 Wave</option>
+            <option value="batch_night" {{if eq .Inputs.load_profile "batch_night"}}selected{{end}}>Overnight Batch Jobs</option>
+            <option value="spike_incident" {{if eq .Inputs.load_profile "spike_incident"}}selected{{end}}>Wed Afternoon Spike</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right 6-chart visual gallery -->
+  <div class="column is-9-desktop is-12-tablet">
+    <div id="candlestick_panel" class="pulse-card mb-4">
+      {{template "candlestick_panel" .Outputs.candlestick_panel}}
+    </div>
+
+    <div id="fan_panel" class="pulse-card mb-4">
+      {{template "svg_panel" .Outputs.fan_panel}}
+    </div>
+
+    <div class="columns is-variable is-4 mb-0">
+      <div class="column is-7">
+        <div id="waterfall_panel" class="pulse-card" style="height:100%;">
+          {{template "svg_panel" .Outputs.waterfall_panel}}
+        </div>
+      </div>
+      <div class="column is-5">
+        <div id="donut_panel" class="pulse-card" style="height:100%;">
+          {{template "svg_panel" .Outputs.donut_panel}}
+        </div>
+      </div>
+    </div>
+
+    <div id="heatmap_panel" class="pulse-card mt-4 mb-4">
+      {{template "svg_panel" .Outputs.heatmap_panel}}
+    </div>
+
+    <div id="scatter_panel" class="pulse-card">
+      {{template "svg_panel" .Outputs.scatter_panel}}
+    </div>
+  </div>
+</div>
+
+<!-- Full-width Reactive Dependency Graph showing the 3 independent chart subgraphs -->
+<details class="pulse-card mt-5">
+  <summary class="pulse-card-title" style="cursor:pointer;">
+    Reactive Dependency Graph ({{len .Graph.Nodes}} nodes · {{len .Graph.Edges}} edges)
+  </summary>
+  <p class="is-size-7 has-text-grey mt-2 mb-3">
+    Notice the 3 disjoint subgraphs: changing <code>sma_fast</code> updates only <code>candlestick_panel</code> and skips the Forecast, Waterfall, Donut, Heatmap, and Scatter charts.
+  </p>
+  <div class="pulse-chart-wrap mb-3">{{.GraphSVG}}</div>
+  <details>
+    <summary class="is-size-7 has-text-grey" style="cursor:pointer;">Raw Mermaid source</summary>
+    <pre class="pulse-graph-pre mt-2">{{.Mermaid}}</pre>
+  </details>
+</details>
+{{end}}
