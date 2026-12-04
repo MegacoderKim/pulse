@@ -22,12 +22,15 @@ import (
 	"time"
 
 	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/session"
 )
 
 const (
 	minCookieSecretBytes = 32
 	txCookieTTL          = 10 * time.Minute
 	defaultSessionTTL    = 8 * time.Hour
+	authSessionKeyPrefix = "oidc_"
+	authSessionValueKey  = "oidc_session"
 )
 
 // Config configures an OIDC login provider for a Pulse application.
@@ -43,6 +46,7 @@ type Config struct {
 	CookieSecret       []byte            // Required >= 32 bytes for HMAC signing auth & PKCE cookies.
 	CookieName         string            // Defaults to "pulse_auth".
 	SessionTTL         time.Duration     // Defaults to 8h.
+	SessionStore       session.Store     // Optional shared store for auth sessions and cross-replica logout revocation. Nil stores sessions in process memory (single-replica topology only).
 	LoginPath          string            // Defaults to "/auth/login".
 	CallbackPath       string            // Defaults to "/auth/callback".
 	LogoutPath         string            // Defaults to "/auth/logout".
@@ -63,9 +67,9 @@ type txState struct {
 }
 
 type authSession struct {
-	Principal app.Principal
-	IDToken   string
-	ExpiresAt time.Time
+	Principal app.Principal `json:"principal"`
+	IDToken   string        `json:"id_token,omitempty"`
+	ExpiresAt time.Time     `json:"expires_at"`
 }
 
 // Provider manages OIDC discovery, JWKS signature verification, PKCE login,
@@ -178,8 +182,9 @@ func (p *Provider) now() time.Time {
 }
 
 // Authenticator returns an app.Authenticator that verifies the signed auth
-// session cookie against the provider's server-side revocable session table.
-// Missing, expired, tampered, or logged-out cookies return (nil, nil).
+// session cookie against the provider's revocable session store (shared across
+// replicas when Config.SessionStore is configured). Missing, expired, tampered,
+// or logged-out cookies return (nil, nil).
 func (p *Provider) Authenticator() app.Authenticator {
 	return func(r *http.Request) (*app.Principal, error) {
 		c, err := r.Cookie(p.cfg.CookieName)
@@ -191,17 +196,15 @@ func (p *Provider) Authenticator() app.Authenticator {
 			return nil, nil
 		}
 
-		now := p.now()
-		p.mu.Lock()
-		sess, exists := p.sessions[sid]
-		if !exists || now.After(sess.ExpiresAt) {
-			delete(p.sessions, sid)
-			p.mu.Unlock()
+		sess, err := p.loadAuthSession(r.Context(), sid)
+		if err != nil {
+			return nil, err
+		}
+		if sess == nil {
 			return nil, nil
 		}
 		cp := sess.Principal
 		cp.Roles = append([]string(nil), sess.Principal.Roles...)
-		p.mu.Unlock()
 		return &cp, nil
 	}
 }
@@ -353,15 +356,22 @@ func (p *Provider) handleCallback(w http.ResponseWriter, r *http.Request, a *app
 		return
 	}
 
+	// Revoke any previous auth session cookie presented by this browser before issuing a new one.
+	if prevCookie, err := r.Cookie(p.cfg.CookieName); err == nil && prevCookie.Value != "" {
+		if oldSID, ok := p.verifyToken(prevCookie.Value); ok {
+			_ = p.deleteAuthSession(r.Context(), oldSID)
+		}
+	}
+
 	now := p.now()
-	p.mu.Lock()
-	p.reapExpiredLocked(now)
-	p.sessions[authSID] = &authSession{
+	if err := p.saveAuthSession(r.Context(), authSID, &authSession{
 		Principal: *principal,
 		IDToken:   idToken,
 		ExpiresAt: now.Add(p.cfg.SessionTTL),
+	}); err != nil {
+		http.Error(w, "failed to persist auth session", http.StatusInternalServerError)
+		return
 	}
-	p.mu.Unlock()
 
 	p.setCookie(w, r, p.cfg.CookieName, p.signToken(authSID), int(p.cfg.SessionTTL.Seconds()))
 
@@ -377,12 +387,10 @@ func (p *Provider) handleLogout(w http.ResponseWriter, r *http.Request, a *app.A
 	var idTokenHint string
 	if c, err := r.Cookie(p.cfg.CookieName); err == nil && c.Value != "" {
 		if sid, ok := p.verifyToken(c.Value); ok {
-			p.mu.Lock()
-			if sess, exists := p.sessions[sid]; exists {
+			if sess, err := p.loadAuthSession(r.Context(), sid); err == nil && sess != nil {
 				idTokenHint = sess.IDToken
-				delete(p.sessions, sid)
 			}
-			p.mu.Unlock()
+			_ = p.deleteAuthSession(r.Context(), sid)
 		}
 	}
 
@@ -454,6 +462,89 @@ func (p *Provider) exchangeCode(ctx context.Context, tokenEndpoint, code, verifi
 		return "", errors.New("token response missing id_token")
 	}
 	return tokenResp.IDToken, nil
+}
+
+func authSessionKey(sid string) string {
+	return authSessionKeyPrefix + sid
+}
+
+func (p *Provider) saveAuthSession(ctx context.Context, sid string, sess *authSession) error {
+	if p.cfg.SessionStore == nil {
+		now := p.now()
+		p.mu.Lock()
+		p.reapExpiredLocked(now)
+		cp := *sess
+		cp.Principal.Roles = append([]string(nil), sess.Principal.Roles...)
+		p.sessions[sid] = &cp
+		p.mu.Unlock()
+		return nil
+	}
+	raw, err := json.Marshal(sess)
+	if err != nil {
+		return err
+	}
+	snap := &session.Snapshot{
+		ID:          authSessionKey(sid),
+		PrincipalID: sess.Principal.ID,
+		Values: map[string]any{
+			authSessionValueKey: string(raw),
+		},
+		ExpiresAt: sess.ExpiresAt,
+	}
+	return p.cfg.SessionStore.Save(ctx, snap)
+}
+
+func (p *Provider) loadAuthSession(ctx context.Context, sid string) (*authSession, error) {
+	now := p.now()
+	if p.cfg.SessionStore == nil {
+		p.mu.Lock()
+		sess, exists := p.sessions[sid]
+		if !exists || now.After(sess.ExpiresAt) {
+			delete(p.sessions, sid)
+			p.mu.Unlock()
+			return nil, nil
+		}
+		cp := *sess
+		cp.Principal.Roles = append([]string(nil), sess.Principal.Roles...)
+		p.mu.Unlock()
+		return &cp, nil
+	}
+
+	snap, err := p.cfg.SessionStore.Load(ctx, authSessionKey(sid))
+	if err != nil {
+		if errors.Is(err, session.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if snap == nil {
+		return nil, nil
+	}
+	rawStr, ok := snap.Values[authSessionValueKey].(string)
+	if !ok || rawStr == "" {
+		_ = p.cfg.SessionStore.Delete(ctx, authSessionKey(sid))
+		return nil, nil
+	}
+	var sess authSession
+	if err := json.Unmarshal([]byte(rawStr), &sess); err != nil {
+		_ = p.cfg.SessionStore.Delete(ctx, authSessionKey(sid))
+		return nil, nil
+	}
+	if now.After(sess.ExpiresAt) {
+		_ = p.cfg.SessionStore.Delete(ctx, authSessionKey(sid))
+		return nil, nil
+	}
+	return &sess, nil
+}
+
+func (p *Provider) deleteAuthSession(ctx context.Context, sid string) error {
+	if p.cfg.SessionStore == nil {
+		p.mu.Lock()
+		delete(p.sessions, sid)
+		p.mu.Unlock()
+		return nil
+	}
+	return p.cfg.SessionStore.Delete(ctx, authSessionKey(sid))
 }
 
 func (p *Provider) reapExpiredLocked(now time.Time) {

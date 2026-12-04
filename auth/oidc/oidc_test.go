@@ -25,6 +25,7 @@ import (
 	"github.com/MegacoderKim/pulse/auth/oidc"
 	"github.com/MegacoderKim/pulse/reactive"
 	"github.com/MegacoderKim/pulse/render"
+	"github.com/MegacoderKim/pulse/session"
 )
 
 type mockUser struct {
@@ -708,5 +709,166 @@ func TestOIDCAccountSwitchDoesNotCarryOverInputs(t *testing.T) {
 	loginAs(bob)
 	if body := getHome(); !strings.Contains(body, "PRINCIPAL="+bobID+"|NOTE=default-note") {
 		t.Fatalf("OIDC account switch Alice->Bob leaked input! got: %s", body)
+	}
+}
+
+func TestOIDCMultiReplicaAccessLogoutRevocationAndTTL(t *testing.T) {
+	idp := newMockOIDCIdP(t)
+	idp.nextUser = mockUser{Sub: "sub-multi", Name: "Multi Replica User", Email: "multi@example.com", Groups: []string{"sre-admins"}}
+
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	sharedDir := t.TempDir()
+
+	var clockMu sync.Mutex
+	curTime := time.Now()
+	nowFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curTime
+	}
+	advanceClock := func(d time.Duration) {
+		clockMu.Lock()
+		curTime = curTime.Add(d)
+		clockMu.Unlock()
+	}
+
+	buildReplica := func() (*httptest.Server, *app.App) {
+		t.Helper()
+		// Each replica opens its own FileStore handle pointing at the shared directory
+		// (simulating two separate processes sharing durable session storage).
+		store, err := session.NewFileStore(sharedDir, session.WithFileTTL(24*time.Hour), session.WithFileClock(nowFn))
+		if err != nil {
+			t.Fatalf("NewFileStore: %v", err)
+		}
+
+		var provider *oidc.Provider
+		a := app.New(app.Config{
+			Name:         "MultiReplicaOIDC",
+			RequireAuth:  true,
+			LoginPath:    "/auth/login",
+			SessionStore: store,
+			CookieCodec:  session.NewCookieCodec(secret),
+			Authenticator: func(r *http.Request) (*app.Principal, error) {
+				if provider == nil {
+					return nil, nil
+				}
+				return provider.Authenticator()(r)
+			},
+		})
+		t.Cleanup(func() { _ = a.Close() })
+
+		a.Handle("GET", "/whoami", "Return authenticated principal JSON", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(app.PrincipalFromContext(r.Context()))
+		}))
+
+		srv := httptest.NewServer(nil)
+		t.Cleanup(srv.Close)
+
+		provider, err = oidc.New(oidc.Config{
+			Issuer:       idp.Issuer(),
+			ClientID:     "pulse-console",
+			ClientSecret: "test-client-secret",
+			RedirectURL:  srv.URL + "/auth/callback",
+			GroupRoleMap: map[string]string{"sre-admins": "admin"},
+			CookieSecret: secret,
+			SessionTTL:   10 * time.Minute,
+			SessionStore: store,
+			Clock:        nowFn,
+		})
+		if err != nil {
+			t.Fatalf("oidc.New: %v", err)
+		}
+		provider.Mount(a)
+		srv.Config.Handler = a.Handler()
+		return srv, a
+	}
+
+	replicaA, _ := buildReplica()
+	replicaB, _ := buildReplica()
+
+	loginOn := func(srv *httptest.Server) *http.Cookie {
+		t.Helper()
+		jar, _ := cookiejar.New(nil)
+		client := &http.Client{
+			Jar: jar,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return http.ErrUseLastResponse
+				}
+				return nil
+			},
+		}
+		resp, err := client.Get(srv.URL + "/auth/login")
+		if err != nil {
+			t.Fatalf("login on %s: %v", srv.URL, err)
+		}
+		_ = resp.Body.Close()
+
+		u, _ := url.Parse(srv.URL)
+		for _, c := range jar.Cookies(u) {
+			if c.Name == "pulse_auth" && c.Value != "" {
+				cp := *c
+				return &cp
+			}
+		}
+		t.Fatalf("login on %s did not issue pulse_auth cookie", srv.URL)
+		return nil
+	}
+
+	whoamiStatus := func(srv *httptest.Server, authCookie *http.Cookie) (int, app.Principal) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/whoami", nil)
+		req.AddCookie(authCookie)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatalf("GET /whoami on %s: %v", srv.URL, err)
+		}
+		defer resp.Body.Close()
+		var p app.Principal
+		if resp.StatusCode == http.StatusOK {
+			_ = json.NewDecoder(resp.Body).Decode(&p)
+		}
+		return resp.StatusCode, p
+	}
+
+	// 1. Login on Replica A -> verify access on Replica B.
+	authCookie := loginOn(replicaA)
+	codeB, pB := whoamiStatus(replicaB, authCookie)
+	if codeB != http.StatusOK || pB.ID != idp.Issuer()+"|sub-multi" || !pB.HasRole("admin") {
+		t.Fatalf("Replica B access with Replica A cookie failed: status=%d principal=%+v", codeB, pB)
+	}
+
+	// 2. Logout on Replica B -> must revoke session in shared store.
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	logoutReq, _ := http.NewRequest(http.MethodPost, replicaB.URL+"/auth/logout", nil)
+	logoutReq.AddCookie(authCookie)
+	logoutResp, err := noFollow.Do(logoutReq)
+	if err != nil {
+		t.Fatalf("POST /auth/logout on Replica B: %v", err)
+	}
+	_ = logoutResp.Body.Close()
+	if logoutResp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("logout on Replica B status=%d, want 303", logoutResp.StatusCode)
+	}
+
+	// 3. Replaying the old session cookie MUST be rejected on BOTH Replica A and Replica B!
+	if codeA, _ := whoamiStatus(replicaA, authCookie); codeA != http.StatusUnauthorized {
+		t.Fatalf("Replica A still accepted cookie after logout on Replica B: status=%d", codeA)
+	}
+	if codeB2, _ := whoamiStatus(replicaB, authCookie); codeB2 != http.StatusUnauthorized {
+		t.Fatalf("Replica B still accepted cookie after logout: status=%d", codeB2)
+	}
+
+	// 4. Shared TTL enforcement across replicas (10m OIDC TTL even though FileStore TTL is 24h).
+	authCookie2 := loginOn(replicaA)
+	if code, _ := whoamiStatus(replicaB, authCookie2); code != http.StatusOK {
+		t.Fatalf("Replica B expected 200 before TTL expiry, got %d", code)
+	}
+	advanceClock(11 * time.Minute)
+	if code, _ := whoamiStatus(replicaB, authCookie2); code != http.StatusUnauthorized {
+		t.Fatalf("Replica B expected 401 after OIDC SessionTTL expiry, got %d", code)
+	}
+	if code, _ := whoamiStatus(replicaA, authCookie2); code != http.StatusUnauthorized {
+		t.Fatalf("Replica A expected 401 after OIDC SessionTTL expiry, got %d", code)
 	}
 }

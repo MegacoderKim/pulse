@@ -137,6 +137,7 @@ func buildConsoleApp(cfg startupConfig, repo store.Repository, sessStore session
 			GroupsClaim:  cfg.OIDCGroupsClaim,
 			GroupRoleMap: roleMap,
 			CookieSecret: []byte(cfg.CookieSecret),
+			SessionStore: sessStore,
 		})
 		if err != nil {
 			return nil, err
