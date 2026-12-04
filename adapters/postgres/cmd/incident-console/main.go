@@ -68,7 +68,8 @@ func validateStartupConfig(cfg startupConfig) error {
 	if len(secret) < minCookieSecretBytes {
 		return fmt.Errorf("PULSE_COOKIE_SECRET must be at least %d bytes (generate with: openssl rand -hex 32)", minCookieSecretBytes)
 	}
-	if strings.Contains(strings.ToLower(secret), "change-me") {
+	lowerSecret := strings.ToLower(secret)
+	if strings.Contains(lowerSecret, "change-me") || strings.Contains(lowerSecret, "replace-with") {
 		return errors.New("PULSE_COOKIE_SECRET must not use a placeholder value")
 	}
 	hasOIDC := strings.TrimSpace(cfg.OIDCIssuer) != ""

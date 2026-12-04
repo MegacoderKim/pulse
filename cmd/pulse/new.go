@@ -166,6 +166,13 @@ func (m *StarterModule) Mount(a *app.App) error {
 	return nil
 }
 
+func isPlaceholderCookieSecret(secret string) bool {
+	lower := strings.ToLower(secret)
+	return lower == "replace-with-openssl-rand-hex-32" ||
+		strings.Contains(lower, "replace-with") ||
+		strings.Contains(lower, "change-me")
+}
+
 func main() {
 	addr := flag.String("addr", ":8080", "HTTP listen address")
 	dataDir := flag.String("data", os.Getenv("PULSE_DATA_DIR"), "Optional directory for durable session.FileStore")
@@ -173,9 +180,15 @@ func main() {
 	flag.Parse()
 
 	secret := strings.TrimSpace(os.Getenv("PULSE_COOKIE_SECRET"))
-	if *dataDir != "" && !*dev && len(secret) < 32 {
-		slog.Error("PULSE_COOKIE_SECRET must be at least 32 bytes when --data is configured (generate with: openssl rand -hex 32)")
-		os.Exit(1)
+	if !*dev {
+		if *dataDir != "" && len(secret) < 32 {
+			slog.Error("PULSE_COOKIE_SECRET must be at least 32 bytes when --data is configured (generate with: openssl rand -hex 32)")
+			os.Exit(1)
+		}
+		if secret != "" && isPlaceholderCookieSecret(secret) {
+			slog.Error("PULSE_COOKIE_SECRET must not use a published placeholder value (generate with: openssl rand -hex 32)")
+			os.Exit(1)
+		}
 	}
 
 	var sessStore session.Store
@@ -300,8 +313,8 @@ volumes:
 		".env.example": `# Public DNS name pointed at your VM (Caddy obtains Let's Encrypt TLS automatically)
 APP_DOMAIN=app.example.com
 
-# Persistent >=32-byte HMAC signing secret for session cookies (run: openssl rand -hex 32)
-PULSE_COOKIE_SECRET=replace-with-openssl-rand-hex-32
+# Persistent >=32-byte HMAC signing secret for session cookies (required; run: openssl rand -hex 32)
+PULSE_COOKIE_SECRET=
 `,
 
 		".dockerignore": `.git
