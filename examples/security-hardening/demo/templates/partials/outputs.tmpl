@@ -1,0 +1,45 @@
+{{define "limiter_panel"}}
+<div class="pulse-kpi-grid mb-3">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Allowed (200)</div>
+    <div class="pulse-kpi-value pulse-kpi-positive">{{.Allowed}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Throttled (429)</div>
+    <div class="pulse-kpi-value pulse-kpi-danger">{{.Blocked}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Tracked IPs</div>
+    <div class="pulse-kpi-value">{{.Tracked}}</div>
+  </div>
+</div>
+<table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+  <thead><tr><th>#</th><th>Time</th><th>Status</th><th>Detail</th></tr></thead>
+  <tbody>
+    {{range .Attempts}}
+    <tr>
+      <td>#{{.Seq}}</td>
+      <td><code>{{.Time}}</code></td>
+      <td>{{if eq .Status 200}}<span class="tag is-success is-light">200 OK</span>{{else}}<span class="tag is-danger is-light">429 Limited</span>{{end}}</td>
+      <td class="has-text-grey">{{.Note}}</td>
+    </tr>
+    {{else}}
+    <tr><td colspan="4" class="has-text-grey">No probes sent yet — click Fire Single Probe above.</td></tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}
+
+{{define "headers_panel"}}
+<table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+  <thead><tr><th>Header</th><th>Enforced Value</th></tr></thead>
+  <tbody>
+    {{range .Headers}}
+    <tr>
+      <td><code>{{.Header}}</code></td>
+      <td style="word-break:break-word;">{{.Value}}</td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}

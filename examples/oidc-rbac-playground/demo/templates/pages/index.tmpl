@@ -1,0 +1,89 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">OIDC &amp; RBAC Playground</h1>
+  <p class="is-size-7 has-text-grey">Complete zero-dependency <code>auth/oidc</code> flow (Authorization Code + PKCE S256 + JWKS RS256) backed by an embedded loopback RSA-2048 Identity Provider — zero external setup required.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-6">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">1. Authenticated Principal</span>
+        {{if .Principal}}
+          <span class="tag is-success is-light">Signed In via OIDC</span>
+        {{else}}
+          <span class="tag is-light">Anonymous</span>
+        {{end}}
+      </div>
+
+      {{if .Principal}}
+      <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-3">
+        <tbody>
+          <tr><td>Name</td><td class="has-text-weight-semibold">{{.Principal.Name}}</td></tr>
+          <tr><td>Canonical ID (<code>iss|sub</code>)</td><td><code style="word-break:break-all;">{{.Principal.ID}}</code></td></tr>
+          <tr><td>Mapped Pulse Roles</td><td>{{range .Principal.Roles}}<span class="tag is-primary is-light mr-1">{{.}}</span>{{else}}<span class="tag is-warning is-light">None (fail-closed)</span>{{end}}</td></tr>
+          <tr><td>Session ID</td><td><code>{{.SessionID}}</code></td></tr>
+        </tbody>
+      </table>
+      <div class="buttons are-small">
+        <form method="POST" action="{{.BasePath}}/rotate-session" class="mr-2">
+          <button type="submit" class="button is-small is-info is-light">Rotate Session ID</button>
+        </form>
+        <form method="POST" action="{{.BasePath}}/auth/logout">
+          <button type="submit" class="button is-small is-danger is-light">Sign Out (Revoke OIDC Session)</button>
+        </form>
+      </div>
+      {{else}}
+      <p class="is-size-7 has-text-grey mb-3">Choose a persona below to run a real 3-legged OIDC PKCE S256 + RS256 JWKS sign-in against the embedded loopback IdP:</p>
+      {{end}}
+
+      <div class="buttons are-small mt-3 mb-0">
+        <a class="button is-light" href="{{.BasePath}}/login-as/alice">Sign in: Alice (Viewer)</a>
+        <a class="button is-info is-light" href="{{.BasePath}}/login-as/bob">Sign in: Bob (Operator)</a>
+        <a class="button is-primary" href="{{.BasePath}}/login-as/cara">Sign in: Cara (Admin)</a>
+        <a class="button is-warning is-light" href="{{.BasePath}}/login-as/dan">Sign in: Dan (Unmapped)</a>
+      </div>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">2. Role-Gated Actions &amp; Routes (RBAC)</span>
+        <span class="pulse-pill">Returns 401 / 403</span>
+      </div>
+      <p class="is-size-7 has-text-grey mb-3">Try clicking these as different personas to observe server-side RBAC enforcement:</p>
+      <div class="buttons are-small mb-3">
+        <button type="button" class="button is-info" hx-post="{{.BasePath}}/_pulse/action/deploy_canary" hx-swap="none">
+          Deploy Canary (requires: operator)
+        </button>
+        <button type="button" class="button is-danger is-light" hx-post="{{.BasePath}}/_pulse/action/purge_keys" hx-swap="none">
+          Purge Keys (requires: admin)
+        </button>
+        <a class="button is-light" href="{{.BasePath}}/admin/audit" target="_blank">GET /admin/audit (admin)</a>
+      </div>
+      <div id="action_log">{{template "action_log" .Outputs.action_log}}</div>
+    </div>
+  </div>
+
+  <div class="column is-6">
+    <div id="idp_stats" class="mb-4">{{template "idp_stats" .Outputs.idp_stats}}</div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">3. Live GroupRoleMap Allowlist Tester</span>
+        <span class="pulse-pill pulse-pill-muted">Fail-Closed Mapping</span>
+      </div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label"><code>PULSE_OIDC_GROUP_ROLE_MAP</code> Spec</label>
+        <input class="input is-small mt-1" type="text" name="map_spec" value="{{.Inputs.map_spec}}"
+          hx-post="{{.BasePath}}/_pulse/input/map_spec" hx-trigger="input changed delay:200ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Simulated IdP <code>groups</code> Claim</label>
+        <input class="input is-small mt-1" type="text" name="sample_groups" value="{{.Inputs.sample_groups}}"
+          hx-post="{{.BasePath}}/_pulse/input/sample_groups" hx-trigger="input changed delay:200ms" hx-swap="none">
+      </div>
+      <div id="rolemap_result">{{template "rolemap_result" .Outputs.rolemap_result}}</div>
+    </div>
+  </div>
+</div>
+{{end}}

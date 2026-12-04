@@ -1,0 +1,70 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">HTTP/JSON API Connector &amp; Webhook Receiver</h1>
+  <p class="is-size-7 has-text-grey">Zero-dependency stdlib <code>net/http</code> JSON client with retry backoff and fault injection alongside a public HMAC-SHA256-verified webhook endpoint (<code>HandlePublic</code>) streaming deliveries live via <code>sse.Broker</code>.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-7">
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">1. External JSON REST Connector</span>
+        <div class="is-flex" style="gap:0.5rem;">
+          <div class="select is-small">
+            <select name="env" hx-post="{{.BasePath}}/_pulse/input/env" hx-trigger="change" hx-swap="none">
+              <option value="all" {{if eq .Inputs.env "all"}}selected{{end}}>All Envs</option>
+              <option value="production" {{if eq .Inputs.env "production"}}selected{{end}}>Production</option>
+              <option value="staging" {{if eq .Inputs.env "staging"}}selected{{end}}>Staging</option>
+            </select>
+          </div>
+          <div class="select is-small">
+            <select name="upstream_mode" hx-post="{{.BasePath}}/_pulse/input/upstream_mode" hx-trigger="change" hx-swap="none">
+              <option value="healthy" {{if eq .Inputs.upstream_mode "healthy"}}selected{{end}}>Upstream: Healthy (200)</option>
+              <option value="flaky" {{if eq .Inputs.upstream_mode "flaky"}}selected{{end}}>Upstream: Flaky 503 (Auto-Retry)</option>
+              <option value="down" {{if eq .Inputs.upstream_mode "down"}}selected{{end}}>Upstream: Down (503 Error)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div id="deployments_panel">{{template "deployments_panel" .Outputs.deployments_panel}}</div>
+    </div>
+  </div>
+
+  <div class="column is-5">
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">2. HMAC Webhook Ingest + SSE</span>
+        <span id="wh-sse-badge" class="pulse-pill pulse-pill-muted">SSE connecting…</span>
+      </div>
+      <p class="is-size-7 has-text-grey mb-3">Endpoint: <code>POST {{.BasePath}}/webhooks/ingest</code> verifies <code>X-Pulse-Signature</code> using constant-time HMAC-SHA256.</p>
+      <div class="buttons are-small mb-3">
+        <button type="button" class="button is-success is-light"
+          hx-post="{{.BasePath}}/_pulse/action/send_webhook" hx-vals='{"tamper":"0"}' hx-swap="none">
+          Send Signed Webhook (202)
+        </button>
+        <button type="button" class="button is-danger is-light"
+          hx-post="{{.BasePath}}/_pulse/action/send_webhook" hx-vals='{"tamper":"1"}' hx-swap="none">
+          Send Tampered Webhook (401)
+        </button>
+      </div>
+      <div id="webhook_panel">{{template "webhook_panel" .Outputs.webhook_panel}}</div>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts_extra"}}
+<script nonce="{{.CSPNonce}}">
+  (function() {
+    var es = new EventSource("{{.BasePath}}/events");
+    es.addEventListener("status", function(e) {
+      var b = document.getElementById("wh-sse-badge");
+      if (b) { b.textContent = e.data; b.classList.remove("pulse-pill-muted"); }
+    });
+    es.addEventListener("webhook", function(e) {
+      var list = document.getElementById("wh-live-list");
+      if (list) list.insertAdjacentHTML("afterbegin", e.data);
+    });
+  })();
+</script>
+{{end}}

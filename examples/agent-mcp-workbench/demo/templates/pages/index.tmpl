@@ -1,0 +1,45 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">AI Agent &amp; MCP Workbench</h1>
+  <p class="is-size-7 has-text-grey">Explore Pulse's AI-native <code>agent</code> package: invoke MCP tools under <code>agent.ReadOnlyPolicy()</code> vs a write-enabled policy, watch every call hit <code>agent.AuditLog</code>, and inspect compact <code>agent.CompileContext</code> prompt payloads.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-6">
+    <div class="pulse-card mb-4">
+      <div class="pulse-control-group mb-3">
+        <label class="pulse-control-label">Active Capability Policy</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="policy" hx-post="{{.BasePath}}/_pulse/input/policy" hx-trigger="change" hx-swap="none">
+            <option value="readonly" {{if eq .Inputs.policy "readonly"}}selected{{end}}>ReadOnlyPolicy() — Safe Default (blocks write tools)</option>
+            <option value="readwrite" {{if eq .Inputs.policy "readwrite"}}selected{{end}}>Read + Write Policy — Allows scale_workers</option>
+          </select>
+        </div>
+      </div>
+      <div id="tool_runner">{{template "tool_runner" .Outputs.tool_runner}}</div>
+    </div>
+
+    <div id="audit_panel">{{template "audit_panel" .Outputs.audit_panel}}</div>
+  </div>
+
+  <div class="column is-6">
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">agent.CompileContext Prompt Compiler</span>
+        <span class="pulse-pill">Token-Budgeted JSON</span>
+      </div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">User / Agent Goal</label>
+        <input class="input is-small mt-1" type="text" name="user_goal" value="{{.Inputs.user_goal}}"
+          hx-post="{{.BasePath}}/_pulse/input/user_goal" hx-trigger="input changed delay:200ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Recent Error Context (optional)</label>
+        <input class="input is-small mt-1" type="text" name="recent_err" value="{{.Inputs.recent_err}}"
+          hx-post="{{.BasePath}}/_pulse/input/recent_err" hx-trigger="input changed delay:200ms" hx-swap="none">
+      </div>
+      <div id="context_preview">{{template "context_preview" .Outputs.context_preview}}</div>
+    </div>
+  </div>
+</div>
+{{end}}

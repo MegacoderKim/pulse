@@ -1,0 +1,35 @@
+{{define "deployments_panel"}}
+{{if .Error}}
+<div class="notification is-danger is-light py-3 px-4 mb-3 is-size-7">
+  <p class="has-text-weight-semibold mb-1">Upstream Connector Error (after {{.Attempts}} attempt(s)):</p>
+  <p class="mb-2"><code>{{.Error}}</code></p>
+  <button type="button" class="button is-small is-danger is-light" hx-post="{{.BasePath}}/_pulse/action/retry_fetch" hx-swap="none">Retry Fetch</button>
+</div>
+{{else}}
+<p class="is-size-7 has-text-grey mb-2">Source: <code>{{.Upstream}}</code> · Resolved in <strong>{{.Attempts}}</strong> attempt(s).</p>
+<table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+  <thead><tr><th>ID</th><th>Service</th><th>Environment</th><th>Version</th><th>Status</th></tr></thead>
+  <tbody>
+    {{range .Items}}
+    <tr>
+      <td><code>{{.ID}}</code></td>
+      <td class="has-text-weight-semibold">{{.Service}}</td>
+      <td>{{.Env}}</td>
+      <td><code>{{.Version}}</code></td>
+      <td><span class="tag {{if eq .Status "healthy"}}is-success{{else}}is-warning{{end}} is-light">{{.Status}}</span></td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}
+
+{{define "webhook_panel"}}
+<ul id="wh-live-list" style="max-height:260px; overflow-y:auto;">
+  {{range .Webhooks}}
+  <li class="is-size-7 py-1" style="border-bottom:1px solid var(--pulse-border);"><code>{{.Time}}</code> <strong>{{.Event}}</strong> ({{.Status}}) — {{.Summary}}</li>
+  {{else}}
+  <li class="is-size-7 has-text-grey py-1">No webhooks received yet.</li>
+  {{end}}
+</ul>
+{{end}}

@@ -1,0 +1,59 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Multi-Replica Session CAS Consistency</h1>
+  <p class="is-size-7 has-text-grey">Demonstrates how Pulse scales across replicas without sticky sessions: a shared <code>session.FileStore</code> (implementing <code>session.CASStore</code>) and HMAC <code>CookieCodec</code> coordinate monotonic <code>Snapshot.Version</code> updates and recover automatically from <code>session.ErrVersionConflict</code>.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-5">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Replica A Interactive Inputs</span>
+        <span class="pulse-pill">Shared CASStore</span>
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Target Replicas</label>
+          <span class="pulse-control-value">{{.Inputs.replicas}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="replicas" min="1" max="32" value="{{.Inputs.replicas}}"
+          hx-post="{{.BasePath}}/_pulse/input/replicas" hx-trigger="input changed delay:100ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <label class="pulse-control-label">Active Region</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select name="region" hx-post="{{.BasePath}}/_pulse/input/region" hx-trigger="change" hx-swap="none">
+            <option value="us-east" {{if eq .Inputs.region "us-east"}}selected{{end}}>us-east</option>
+            <option value="eu-west" {{if eq .Inputs.region "eu-west"}}selected{{end}}>eu-west</option>
+            <option value="ap-south" {{if eq .Inputs.region "ap-south"}}selected{{end}}>ap-south</option>
+          </select>
+        </div>
+      </div>
+      <label class="checkbox is-size-7">
+        <input type="checkbox" name="canary" value="true" {{if .Inputs.canary}}checked{{end}}
+          hx-post="{{.BasePath}}/_pulse/input/canary" hx-trigger="change" hx-swap="none">
+        Canary Traffic Enabled
+      </label>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-title mb-3">Concurrent Multi-Replica Simulations</div>
+      <div class="buttons are-small">
+        <button type="button" class="button is-info is-light is-fullwidth"
+          hx-post="{{.BasePath}}/_pulse/action/replica_b_write" hx-swap="none">
+          Replica B: Commit Concurrent Region Change
+        </button>
+        <button type="button" class="button is-primary is-fullwidth"
+          hx-post="{{.BasePath}}/_pulse/action/simulate_cas_conflict" hx-swap="none">
+          ⚡ Trigger ErrVersionConflict + Optimistic Merge
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="column is-7">
+    <div id="replica_state" class="mb-4">{{template "replica_state" .Outputs.replica_state}}</div>
+    <div id="cas_log">{{template "cas_log" .Outputs.cas_log}}</div>
+  </div>
+</div>
+{{end}}

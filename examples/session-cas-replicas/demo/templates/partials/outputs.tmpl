@@ -1,0 +1,42 @@
+{{define "replica_state"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Shared FileStore Snapshot</span>
+    <span class="pulse-pill">Snapshot.Version = {{.Version}}</span>
+  </div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+    <tbody>
+      <tr><td>Session ID</td><td><code>{{.SessionID}}</code></td></tr>
+      <tr><td>HMAC Signed Cookie</td><td><code>{{.SignedCookie}}</code></td></tr>
+      <tr><td>Last Persisted</td><td><code>{{.UpdatedAt}}</code></td></tr>
+      <tr><td>Runtime Values</td><td>replicas=<strong>{{.Replicas}}</strong> · region=<strong>{{.Region}}</strong> · canary=<strong>{{.Canary}}</strong></td></tr>
+      <tr><td>FileStore Directory</td><td><code style="word-break:break-all;">{{.StoreDir}}</code></td></tr>
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{define "cas_log"}}
+<div class="pulse-card">
+  <div class="pulse-card-title mb-3">Compare-And-Swap Transaction Log</div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+    <thead><tr><th>Replica</th><th>Version</th><th>Outcome</th><th>Detail</th></tr></thead>
+    <tbody>
+      {{range .Events}}
+      <tr>
+        <td class="has-text-weight-semibold">{{.Actor}}</td>
+        <td><code>v{{.Version}}</code></td>
+        <td>
+          {{if eq .Result "CONFLICT"}}<span class="tag is-danger is-light">CONFLICT</span>
+          {{else if eq .Result "MERGED"}}<span class="tag is-success is-light">MERGED</span>
+          {{else}}<span class="tag is-info is-light">{{.Result}}</span>{{end}}
+        </td>
+        <td class="has-text-grey">{{.Detail}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="has-text-grey">Trigger a Replica B write or CAS conflict simulation to inspect version transitions.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
