@@ -81,7 +81,8 @@ jobs:
           cp go.mod "$MOD_DIR/${CANDIDATE_VER}.mod"
           printf '{"Version":"%s","Time":"2026-12-04T00:00:00Z"}\n' "$CANDIDATE_VER" > "$MOD_DIR/${CANDIDATE_VER}.info"
           printf '%s\n' "$CANDIDATE_VER" > "$MOD_DIR/list"
-          git archive --format=zip --prefix="github.com/MegacoderKim/pulse@${CANDIDATE_VER}/" HEAD > "$MOD_DIR/${CANDIDATE_VER}.zip"
+          # Exclude nested Go submodules (e.g. adapters/postgres) from the root module zip, matching proxy.golang.org behavior.
+          git archive --format=zip --prefix="github.com/MegacoderKim/pulse@${CANDIDATE_VER}/" HEAD -- ':!adapters/postgres' > "$MOD_DIR/${CANDIDATE_VER}.zip"
 
           (
             DEV_PID=""
@@ -172,7 +173,32 @@ jobs:
         run: |
           go vet ./...
           go test -race -timeout=60s -count=1 -v ./...
-          go build ./cmd/incident-console
+          go build -o /tmp/pulse-incident-console-pg ./cmd/incident-console
+
+      - name: Verify Docker Compose Profiles & Startup Secret Enforcement
+        run: |
+          set -euo pipefail
+          # 1. Default profile MUST resolve cleanly with PULSE_COOKIE_SECRET unset!
+          env -u PULSE_COOKIE_SECRET docker compose config --quiet
+          DEFAULT_SVCS="$(env -u PULSE_COOKIE_SECRET docker compose config --services)"
+          echo "$DEFAULT_SVCS" | grep -qx 'incident-console'
+          if echo "$DEFAULT_SVCS" | grep -qx 'incident-console-pg'; then
+            echo "ERROR: incident-console-pg should not be enabled in default profile"
+            exit 1
+          fi
+
+          # 2. PostgreSQL profile MUST resolve cleanly when PULSE_COOKIE_SECRET is provided!
+          PG_SECRET="$(openssl rand -hex 32)"
+          PG_SVCS="$(PULSE_COOKIE_SECRET="$PG_SECRET" docker compose --profile postgres config --services)"
+          PULSE_COOKIE_SECRET="$PG_SECRET" docker compose --profile postgres config --quiet
+          echo "$PG_SVCS" | grep -qx 'postgres'
+          echo "$PG_SVCS" | grep -qx 'incident-console-pg'
+
+          # 3. Starting the PostgreSQL service binary with PULSE_COOKIE_SECRET unset/empty MUST fail fast!
+          if env -u PULSE_COOKIE_SECRET DATABASE_URL="postgres://pulse:pulse-test-password@127.0.0.1:5432/pulse?sslmode=disable" PULSE_ALLOW_DEMO_AUTH=1 /tmp/pulse-incident-console-pg --addr 127.0.0.1:18086; then
+            echo "ERROR: incident-console-pg unexpectedly started with unset PULSE_COOKIE_SECRET"
+            exit 1
+          fi
 
       - name: Verify Clean External Consumer Build (No Replace Directives)
         run: |

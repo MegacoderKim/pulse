@@ -17,11 +17,16 @@ Pulse keeps its **core framework module (`go.mod`) 100% Go standard library**. D
 
 ---
 
-## Security & Local Defaults
+## Security, Authentication & Trusted Proxy Boundary
 
 - **Loopback by default:** Both `examples/incident-console` and `adapters/postgres/cmd/incident-console` bind `127.0.0.1:8083` by default, and Docker Compose binds `127.0.0.1:8086:8083`.
-- **Explicit signing secret:** `adapters/postgres/cmd/incident-console` requires a deployment-specific `PULSE_COOKIE_SECRET` (at least 32 bytes) and rejects empty or placeholder values.
-- **Explicit authentication:** Demo role switching is disabled by default (`AllowDemoAuth: false`). Local development must explicitly opt in via `--allow-demo-auth` / `PULSE_ALLOW_DEMO_AUTH=1` on loopback; shared/non-loopback deployments must configure real authentication (`--auth-user-header` / `--auth-roles-header` behind an SSO proxy, or OIDC login).
+- **Explicit signing secret:** `adapters/postgres/cmd/incident-console` requires a deployment-specific `PULSE_COOKIE_SECRET` (at least 32 bytes) and rejects empty or placeholder values at startup. In `docker-compose.yml`, the variable uses optional interpolation so the default profile (the six zero-dependency examples) continues to work with `PULSE_COOKIE_SECRET` unset, while `incident-console-pg` refuses to start unless a valid secret is supplied.
+- **Verified principal enforced on all application routes:** Demo role switching is disabled by default (`AllowDemoAuth: false`). In shared deployments (`AllowDemoAuth: false`), Pulse sets `app.Config.RequireAuth = true`, rejecting anonymous requests to `/`, `/_pulse/input/*`, `/_pulse/inputs`, `/_pulse/action/*`, `/_pulse/reset`, `/_pulse/manifest`, `/metrics`, and custom routes with **HTTP `401 Unauthorized`** before creating a session or querying PostgreSQL. Only `/healthz` (liveness/readiness probes) and `/_pulse/assets/` (static assets) remain anonymously reachable.
+- **Trusted proxy boundary (critical):** When using `--auth-user-header` / `PULSE_AUTH_USER_HEADER` and `--auth-roles-header` / `PULSE_AUTH_ROLES_HEADER` behind an SSO reverse proxy (such as oauth2-proxy, Envoy, Caddy, or Nginx):
+  1. **Never expose the Pulse binary directly** to untrusted networks—bind it to loopback (`127.0.0.1:8083`) or a private VPC/pod network reachable **only** by the reverse proxy (using mTLS or network policies on shared hosts).
+  2. **Strip and overwrite identity headers at the proxy edge** on every incoming client request so clients cannot spoof `X-Forwarded-User` or `X-Forwarded-Roles`.
+  3. **Use least-privilege default roles:** If the roles header is empty or omitted for an authenticated user, the console assigns `viewer` (read-only) and denies `ack_incident` (`operator`) and `resolve_incident` (`admin`) with **HTTP `403 Forbidden`**.
+  4. Native OIDC sign-in with signed identity sessions will replace header-based proxy auth in the next Milestone 11 task.
 
 ---
 
@@ -67,7 +72,8 @@ export PULSE_COOKIE_SECRET="$(openssl rand -hex 32)"
 export PULSE_AUTH_USER_HEADER="X-Forwarded-User"
 export PULSE_AUTH_ROLES_HEADER="X-Forwarded-Roles"
 
-./incident-console --addr :8083 --init-db --data /var/lib/pulse/sessions
+# Bind on loopback (same-host reverse proxy) or a private network interface reachable ONLY by the proxy:
+./incident-console --addr 127.0.0.1:8083 --init-db --data /var/lib/pulse/sessions
 ```
 
 ---
@@ -76,7 +82,7 @@ export PULSE_AUTH_ROLES_HEADER="X-Forwarded-Roles"
 
 Unit tests for `SQLStore` (transactional commit, rollback, pagination, and context cancellation) run automatically in `go test -race ./...` using an in-process transactional `database/sql/driver`.
 
-To run the full integration suite against PostgreSQL, point `PULSE_TEST_POSTGRES_DSN` at a **dedicated test database** (`pulse_test`, separate from your app database `pulse`). As an extra safety net, each test run isolates all pooled connections inside a unique temporary schema (`pulse_test_<random>`) via `search_path` and drops only that schema on cleanup—pre-existing tables and rows in `public` are never dropped:
+To run the full integration suite against PostgreSQL, point `PULSE_TEST_POSTGRES_DSN` at a **dedicated test database** (`pulse_test`, separate from your app database `pulse`). As an extra safety net, the integration suite never creates or modifies tables in `public`; each cycle allocates two isolated temporary schemas (`pulse_test_<random>` — a working schema and a sibling sentinel schema), verifies zero cross-schema leakage, checks every `DROP SCHEMA ... CASCADE` cleanup error while the admin pool remains open, runs twice back-to-back, and asserts that no temporary schemas remain and `public` tables are strictly unchanged:
 
 ```bash
 createdb pulse_test

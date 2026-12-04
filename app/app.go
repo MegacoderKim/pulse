@@ -42,6 +42,11 @@ type Config struct {
 	EventBus          events.Bus
 	Telemetry         telemetry.Observer
 	Authenticator     Authenticator
+	// RequireAuth rejects anonymous requests (PrincipalFromContext(ctx) == nil)
+	// with HTTP 401 Unauthorized across all application data, input, action,
+	// manifest, metrics, and custom routes while keeping /healthz and static
+	// /_pulse/assets/ reachable for health probes and static asset loading.
+	RequireAuth       bool
 	SecurityHeaders   *security.HeadersConfig
 	RateLimiter       *security.RateLimiter
 	OpsRole           string
@@ -538,44 +543,55 @@ func (a *App) evictRuntimesLocked(now time.Time) {
 func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()
 
+	guard := func(h http.Handler) http.Handler {
+		if a.cfg.RequireAuth {
+			return RequireAuthenticated(h)
+		}
+		return h
+	}
+
 	// Embedded Pulse static assets (htmx.min.js, bulma.min.css, pulse.css, pulse.js).
 	mux.Handle("GET /_pulse/assets/", http.StripPrefix("/_pulse/assets/", assets.Handler(a.cfg.DevMode)))
 
-	// Operational health endpoint.
+	// Operational health endpoint (intentionally reachable for liveness/readiness probes).
 	mux.HandleFunc("GET /healthz", a.handleHealth)
 
-	// Optional Prometheus metrics endpoint (gated by OpsRole when configured).
+	// Optional Prometheus metrics endpoint (gated by OpsRole and/or RequireAuth).
 	if a.cfg.Telemetry != nil {
 		var metricsH http.Handler = a.cfg.Telemetry.MetricsHandler()
 		if a.cfg.OpsRole != "" {
 			metricsH = RequireRole(a.cfg.OpsRole, metricsH)
+		} else {
+			metricsH = guard(metricsH)
 		}
 		mux.Handle("GET /metrics", metricsH)
 	}
 
-	// Optional machine-readable AppManifest endpoint (gated by OpsRole when configured).
+	// Optional machine-readable AppManifest endpoint (gated by OpsRole and/or RequireAuth).
 	if a.cfg.EnableManifest {
 		var manifestH http.Handler = http.HandlerFunc(a.handleManifest)
 		if a.cfg.OpsRole != "" {
 			manifestH = RequireRole(a.cfg.OpsRole, manifestH)
+		} else {
+			manifestH = guard(manifestH)
 		}
 		mux.Handle("GET /_pulse/manifest", manifestH)
 	}
 
 	// Dev-mode live-reload SSE stream (reconnects when pulse dev restarts the server).
 	if a.cfg.DevMode {
-		mux.HandleFunc("GET /_pulse/dev/reload", a.handleDevReload)
+		mux.Handle("GET /_pulse/dev/reload", guard(http.HandlerFunc(a.handleDevReload)))
 	}
 
 	// Reactive HTMX input & action endpoints.
-	mux.HandleFunc("POST /_pulse/input/{name}", a.handleSingleInput)
-	mux.HandleFunc("POST /_pulse/inputs", a.handleBatchInputs)
-	mux.HandleFunc("POST /_pulse/action/{name}", a.handleAction)
-	mux.HandleFunc("POST /_pulse/reset", a.handleReset)
+	mux.Handle("POST /_pulse/input/{name}", guard(http.HandlerFunc(a.handleSingleInput)))
+	mux.Handle("POST /_pulse/inputs", guard(http.HandlerFunc(a.handleBatchInputs)))
+	mux.Handle("POST /_pulse/action/{name}", guard(http.HandlerFunc(a.handleAction)))
+	mux.Handle("POST /_pulse/reset", guard(http.HandlerFunc(a.handleReset)))
 
 	// Main application page + fallback to custom routes.
-	mux.HandleFunc("GET /{$}", a.handleIndex)
-	mux.Handle("/", a.customMux)
+	mux.Handle("GET /{$}", guard(http.HandlerFunc(a.handleIndex)))
+	mux.Handle("/", guard(a.customMux))
 
 	// Protect state-changing requests with Go stdlib CrossOriginProtection.
 	csrf := http.NewCrossOriginProtection()

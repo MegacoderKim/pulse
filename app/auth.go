@@ -45,6 +45,12 @@ func PrincipalFromContext(ctx context.Context) *Principal {
 	return nil
 }
 
+// RequireAuthenticated wraps next so only requests carrying a verified
+// Principal may proceed; unauthenticated callers receive 401 Unauthorized.
+func RequireAuthenticated(next http.Handler) http.Handler {
+	return RequireRole("", next)
+}
+
 // RequireRole wraps next so only requests whose Principal satisfies role may
 // proceed; unauthenticated callers receive 401 and unauthorized callers receive 403.
 func RequireRole(role string, next http.Handler) http.Handler {

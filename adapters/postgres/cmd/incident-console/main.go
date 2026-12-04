@@ -26,6 +26,7 @@ import (
 	"github.com/MegacoderKim/pulse/adapters/postgres"
 	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/examples/incident-console/console"
+	"github.com/MegacoderKim/pulse/examples/incident-console/store"
 	"github.com/MegacoderKim/pulse/session"
 )
 
@@ -94,6 +95,24 @@ func buildProxyAuthenticator(userHeader, rolesHeader string) app.Authenticator {
 	}
 }
 
+func buildConsoleApp(cfg startupConfig, repo store.Repository, sessStore session.Store, dev bool) (*app.App, error) {
+	if err := validateStartupConfig(cfg); err != nil {
+		return nil, err
+	}
+	var auth app.Authenticator
+	if strings.TrimSpace(cfg.ProxyUserHeader) != "" {
+		auth = buildProxyAuthenticator(cfg.ProxyUserHeader, cfg.ProxyRolesHeader)
+	}
+	return console.BuildApp(console.Config{
+		DevMode:       dev,
+		AllowDemoAuth: cfg.AllowDemoAuth && auth == nil,
+		Store:         repo,
+		SessionStore:  sessStore,
+		CookieCodec:   session.NewCookieCodec([]byte(cfg.CookieSecret)),
+		Authenticator: auth,
+	})
+}
+
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8083", "HTTP listen address (loopback by default)")
 	dsn := flag.String("dsn", os.Getenv("DATABASE_URL"), "PostgreSQL connection URL (defaults to DATABASE_URL)")
@@ -138,19 +157,7 @@ func main() {
 		sessStore = fs
 	}
 
-	var auth app.Authenticator
-	if cfg.ProxyUserHeader != "" {
-		auth = buildProxyAuthenticator(cfg.ProxyUserHeader, cfg.ProxyRolesHeader)
-	}
-
-	a, err := console.BuildApp(console.Config{
-		DevMode:       *dev,
-		AllowDemoAuth: cfg.AllowDemoAuth && auth == nil,
-		Store:         repo,
-		SessionStore:  sessStore,
-		CookieCodec:   session.NewCookieCodec([]byte(cfg.CookieSecret)),
-		Authenticator: auth,
-	})
+	a, err := buildConsoleApp(cfg, repo, sessStore, *dev)
 	if err != nil {
 		slog.Error("app build failed", "err", err)
 		os.Exit(1)

@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +39,41 @@ func randomTestSchema(t *testing.T) string {
 	return "pulse_test_" + hex.EncodeToString(b[:])
 }
 
+func listPublicTables(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT tablename
+		FROM pg_tables
+		WHERE schemaname = 'public'
+		ORDER BY tablename
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		tables = append(tables, name)
+	}
+	return tables, rows.Err()
+}
+
+func schemaExists(ctx context.Context, db *sql.DB, schema string) (bool, error) {
+	var count int
+	if err := db.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM information_schema.schemata
+		WHERE schema_name = $1
+	`, schema).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 func TestOpenRejectsEmptyDSNAndInvalidSchema(t *testing.T) {
 	if _, err := postgres.Open(context.Background(), ""); err == nil {
 		t.Fatalf("expected error on empty DSN")
@@ -48,52 +85,95 @@ func TestOpenRejectsEmptyDSNAndInvalidSchema(t *testing.T) {
 
 func TestPostgresIncidentStoreIsolatedSchemaFilterPaginationRollbackAndRestart(t *testing.T) {
 	dsn := requireTestDSN(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	// Seed a pre-existing row in public.incidents (outside the test schema) to
-	// prove running the integration suite NEVER drops or mutates existing data!
+	// Open admin pool solely to create/drop disposable test schemas and inspect catalog
+	// metadata. NEVER call Init or mutate application tables in public.
 	adminDB, err := postgres.Open(ctx, dsn)
 	if err != nil {
 		t.Fatalf("Open adminDB: %v", err)
 	}
-	defer func() { _ = adminDB.Close() }()
-
-	pubStore := store.NewSQLStore(adminDB)
-	if err := pubStore.Init(ctx); err != nil {
-		t.Fatalf("init public sentinel table: %v", err)
-	}
-	const sentinelID = "INC-SENTINEL-PREEXISTING"
-	if _, err := adminDB.ExecContext(ctx, `
-		INSERT INTO public.incidents (id, title, region, severity, status, owner)
-		VALUES ($1, 'Pre-existing production sentinel', 'us-east', 'SEV-1', 'open', 'keep-me')
-		ON CONFLICT (id) DO NOTHING
-	`, sentinelID); err != nil {
-		t.Fatalf("insert sentinel row in public: %v", err)
-	}
+	// Registered FIRST so LIFO t.Cleanup closes adminDB LAST, after every DROP SCHEMA cleanup.
 	t.Cleanup(func() {
-		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanCancel()
-		_, _ = adminDB.ExecContext(cleanCtx, `DELETE FROM public.incidents WHERE id = $1`, sentinelID)
+		if err := adminDB.Close(); err != nil {
+			t.Errorf("close adminDB: %v", err)
+		}
 	})
 
-	// Create a disposable schema isolating ALL pooled test connections via search_path.
-	testSchema := randomTestSchema(t)
-	if _, err := adminDB.ExecContext(ctx, fmt.Sprintf(`CREATE SCHEMA %s`, testSchema)); err != nil {
-		t.Fatalf("create isolated schema %s: %v", testSchema, err)
-	}
-	t.Cleanup(func() {
-		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanCancel()
-		_, _ = adminDB.ExecContext(cleanCtx, fmt.Sprintf(`DROP SCHEMA IF EXISTS %s CASCADE`, testSchema))
-	})
-
-	s1, err := postgres.OpenIncidentStoreWithSchema(ctx, dsn, testSchema, true)
+	publicBefore, err := listPublicTables(ctx, adminDB)
 	if err != nil {
-		t.Fatalf("OpenIncidentStoreWithSchema: %v", err)
+		t.Fatalf("snapshot public tables before test: %v", err)
 	}
 
-	// 1. Parameterized severity filter + bounded pagination on isolated schema.
+	// Run the entire dual-schema isolated integration cycle TWICE to prove cleanup
+	// leaves zero schemas or fixtures behind and public tables remain completely untouched.
+	for run := 1; run <= 2; run++ {
+		t.Run(fmt.Sprintf("cycle_%d", run), func(t *testing.T) {
+			runIsolatedPostgresCycle(t, ctx, dsn, adminDB, publicBefore)
+		})
+	}
+}
+
+func runIsolatedPostgresCycle(t *testing.T, ctx context.Context, dsn string, adminDB *sql.DB, publicBefore []string) {
+	t.Helper()
+
+	// Create TWO test-owned schemas:
+	//  - sentinelSchema holds sibling application tables + a sentinel row proving
+	//    operations in workSchema never leak across schemas.
+	//  - workSchema runs the full integration workflow.
+	sentinelSchema := randomTestSchema(t)
+	workSchema := randomTestSchema(t)
+
+	for _, sc := range []string{sentinelSchema, workSchema} {
+		if _, err := adminDB.ExecContext(ctx, fmt.Sprintf(`CREATE SCHEMA %s`, sc)); err != nil {
+			t.Fatalf("create test schema %s: %v", sc, err)
+		}
+		schemaName := sc
+		t.Cleanup(func() {
+			cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cleanCancel()
+			if _, err := adminDB.ExecContext(cleanCtx, fmt.Sprintf(`DROP SCHEMA IF EXISTS %s CASCADE`, schemaName)); err != nil {
+				t.Errorf("cleanup drop schema %s: %v", schemaName, err)
+			}
+		})
+	}
+
+	sentinelStore, err := postgres.OpenIncidentStoreWithSchema(ctx, dsn, sentinelSchema, true)
+	if err != nil {
+		t.Fatalf("OpenIncidentStoreWithSchema(sentinel): %v", err)
+	}
+	sentinelClosed := false
+	t.Cleanup(func() {
+		if !sentinelClosed {
+			if err := sentinelStore.Close(); err != nil {
+				t.Errorf("close sentinelStore: %v", err)
+			}
+		}
+	})
+
+	const sentinelID = "INC-SENTINEL-SIBLING"
+	if _, err := sentinelStore.DB().ExecContext(ctx, `
+		INSERT INTO incidents (id, title, region, severity, status, owner)
+		VALUES ($1, 'Sibling schema sentinel', 'us-east', 'SEV-1', 'open', 'keep-me')
+	`, sentinelID); err != nil {
+		t.Fatalf("insert sentinel row in %s: %v", sentinelSchema, err)
+	}
+
+	s1, err := postgres.OpenIncidentStoreWithSchema(ctx, dsn, workSchema, true)
+	if err != nil {
+		t.Fatalf("OpenIncidentStoreWithSchema(work): %v", err)
+	}
+	s1Closed := false
+	t.Cleanup(func() {
+		if !s1Closed {
+			if err := s1.Close(); err != nil {
+				t.Errorf("close s1: %v", err)
+			}
+		}
+	})
+
+	// 1. Parameterized severity filter + bounded pagination on isolated workSchema.
 	p1, err := s1.List(ctx, store.ListFilter{Severity: "all", Page: 1, PageSize: 2})
 	if err != nil {
 		t.Fatalf("List page 1: %v", err)
@@ -114,7 +194,7 @@ func TestPostgresIncidentStoreIsolatedSchemaFilterPaginationRollbackAndRestart(t
 		t.Fatalf("expected error on canceled context")
 	}
 
-	// 2. Inject a PostgreSQL BEFORE INSERT trigger failure inside the isolated schema
+	// 2. Inject a PostgreSQL BEFORE INSERT trigger failure inside workSchema
 	// and verify a failed transaction rolls back BOTH incident and audit history.
 	_, err = s1.DB().ExecContext(ctx, `
 		CREATE OR REPLACE FUNCTION pulse_fail_audit_insert() RETURNS trigger AS $$
@@ -188,23 +268,40 @@ func TestPostgresIncidentStoreIsolatedSchemaFilterPaginationRollbackAndRestart(t
 		t.Fatalf("Operator B reload missed committed PostgreSQL state:\n%s", recB.Body.String())
 	}
 
-	// Simulate complete process restart: close app1 & s1, open fresh s2 & app2 on same schema.
-	app1.Close()
+	// Simulate complete process restart: close app1 & s1, open fresh s2 & app2 on workSchema.
+	if err := app1.Close(); err != nil {
+		t.Fatalf("Close app1: %v", err)
+	}
+	s1Closed = true
 	if err := s1.Close(); err != nil {
 		t.Fatalf("Close s1: %v", err)
 	}
 
-	s2, err := postgres.OpenIncidentStoreWithSchema(ctx, dsn, testSchema, true)
+	s2, err := postgres.OpenIncidentStoreWithSchema(ctx, dsn, workSchema, true)
 	if err != nil {
 		t.Fatalf("OpenIncidentStoreWithSchema #2: %v", err)
 	}
-	defer func() { _ = s2.Close() }()
+	s2Closed := false
+	t.Cleanup(func() {
+		if !s2Closed {
+			if err := s2.Close(); err != nil {
+				t.Errorf("close s2: %v", err)
+			}
+		}
+	})
 
 	app2, err := console.BuildApp(console.Config{DevMode: false, AllowDemoAuth: true, Store: s2, PageSize: 5})
 	if err != nil {
 		t.Fatalf("BuildApp #2: %v", err)
 	}
-	defer app2.Close()
+	app2Closed := false
+	t.Cleanup(func() {
+		if !app2Closed {
+			if err := app2.Close(); err != nil {
+				t.Errorf("close app2: %v", err)
+			}
+		}
+	})
 
 	afterRestart := httptest.NewRecorder()
 	app2.Handler().ServeHTTP(afterRestart, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -216,12 +313,56 @@ func TestPostgresIncidentStoreIsolatedSchemaFilterPaginationRollbackAndRestart(t
 		t.Fatalf("updated incident and audit history did not survive app restart:\nstatus=%d\nbody=%s", afterRestart.Code, body)
 	}
 
-	// 4. Verify pre-existing sentinel row in public.incidents survived completely untouched!
-	var owner string
-	if err := adminDB.QueryRowContext(ctx, `SELECT owner FROM public.incidents WHERE id = $1`, sentinelID).Scan(&owner); err != nil {
-		t.Fatalf("pre-existing sentinel row in public.incidents did not survive test suite: %v", err)
+	// 4. Verify sibling sentinelSchema rows (both custom sentinel and its own INC-101)
+	// survived completely untouched by mutations in workSchema!
+	var sentinelStatus, sentinelOwner string
+	if err := sentinelStore.DB().QueryRowContext(ctx, `SELECT status, owner FROM incidents WHERE id = $1`, sentinelID).Scan(&sentinelStatus, &sentinelOwner); err != nil {
+		t.Fatalf("sentinel row in %s missing: %v", sentinelSchema, err)
 	}
-	if owner != "keep-me" {
-		t.Fatalf("pre-existing sentinel row mutated: owner=%q, want keep-me", owner)
+	if sentinelStatus != "open" || sentinelOwner != "keep-me" {
+		t.Fatalf("sentinel row mutated: status=%q owner=%q", sentinelStatus, sentinelOwner)
+	}
+	var siblingInc101Status, siblingInc101Owner string
+	if err := sentinelStore.DB().QueryRowContext(ctx, `SELECT status, owner FROM incidents WHERE id = 'INC-101'`).Scan(&siblingInc101Status, &siblingInc101Owner); err != nil {
+		t.Fatalf("sibling INC-101 missing: %v", err)
+	}
+	if siblingInc101Status != "open" || siblingInc101Owner != "unassigned" {
+		t.Fatalf("workSchema mutation leaked into sibling schema INC-101: status=%q owner=%q", siblingInc101Status, siblingInc101Owner)
+	}
+
+	// 5. Explicitly close pools and drop BOTH test-owned schemas, checking every error,
+	// then assert neither schema remains and public tables are strictly unchanged!
+	app2Closed = true
+	if err := app2.Close(); err != nil {
+		t.Fatalf("Close app2: %v", err)
+	}
+	s2Closed = true
+	if err := s2.Close(); err != nil {
+		t.Fatalf("Close s2: %v", err)
+	}
+	sentinelClosed = true
+	if err := sentinelStore.Close(); err != nil {
+		t.Fatalf("Close sentinelStore: %v", err)
+	}
+
+	for _, sc := range []string{workSchema, sentinelSchema} {
+		if _, err := adminDB.ExecContext(ctx, fmt.Sprintf(`DROP SCHEMA %s CASCADE`, sc)); err != nil {
+			t.Fatalf("DROP SCHEMA %s CASCADE: %v", sc, err)
+		}
+		exists, err := schemaExists(ctx, adminDB, sc)
+		if err != nil {
+			t.Fatalf("check schema %s removed: %v", sc, err)
+		}
+		if exists {
+			t.Fatalf("schema %s was left behind after cleanup", sc)
+		}
+	}
+
+	publicAfter, err := listPublicTables(ctx, adminDB)
+	if err != nil {
+		t.Fatalf("snapshot public tables after cycle: %v", err)
+	}
+	if !slices.Equal(publicBefore, publicAfter) {
+		t.Fatalf("public schema tables changed during isolated test cycle: before=%v after=%v", publicBefore, publicAfter)
 	}
 }

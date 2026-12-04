@@ -108,8 +108,10 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://pulse:pulse-dev-password@postgres:5432/pulse?sslmode=disable
-      # Required deployment-specific signing key (generate via: openssl rand -hex 32)
-      PULSE_COOKIE_SECRET: ${PULSE_COOKIE_SECRET:?Set PULSE_COOKIE_SECRET (e.g. openssl rand -hex 32)}
+      # Required deployment-specific signing key (generate via: openssl rand -hex 32).
+      # Kept optional in Compose interpolation so the default profile runs without
+      # PostgreSQL configuration; incident-console-pg rejects empty/weak values on startup.
+      PULSE_COOKIE_SECRET: "${PULSE_COOKIE_SECRET:-}"
       # Local loopback demo only: do NOT enable PULSE_ALLOW_DEMO_AUTH in shared deployments.
       PULSE_ALLOW_DEMO_AUTH: "1"
       PULSE_ALLOW_NON_LOOPBACK_DEMO: "1"

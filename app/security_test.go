@@ -168,3 +168,101 @@ func TestSecurityRuntimeCapBodyLimitPrincipalBindingOpsRoleAndRateLimit(t *testi
 		}
 	}
 }
+
+func TestRequireAuthEnforcesVerifiedPrincipalExceptHealthAndAssets(t *testing.T) {
+	fsys := fstest.MapFS{
+		"base.tmpl":         &fstest.MapFile{Data: []byte(`{{define "base"}}{{template "content" .}}{{end}}`)},
+		"partials/out.tmpl": &fstest.MapFile{Data: []byte(`{{define "val"}}secret-data:{{fmtFloat 1 .}}{{end}}`)},
+		"pages/index.tmpl":  &fstest.MapFile{Data: []byte(`{{define "content"}}<div id="val">{{template "val" .Outputs.val}}</div>{{end}}`)},
+	}
+	renderer, err := render.NewTemplateRenderer(render.Config{FS: fsys})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rateIn := app.FloatInput("rate", "Rate", 2.0, app.FloatRange(0, 10))
+	a := app.New(app.Config{
+		Name:           "ProtectedApp",
+		Renderer:       renderer,
+		Telemetry:      telemetry.NewCollector(nil),
+		EnableManifest: true,
+		RequireAuth:    true,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Authenticator: func(r *http.Request) (*app.Principal, error) {
+			u := r.Header.Get("X-Forwarded-User")
+			if u == "" {
+				return nil, nil
+			}
+			return &app.Principal{ID: u, Name: u, Roles: []string{"viewer"}}, nil
+		},
+	})
+	defer a.Close()
+
+	a.RegisterInputs(rateIn)
+	a.OnSession(func(rt *app.Runtime) {
+		sig := app.Bind(rt, rateIn)
+		rt.Output("val", "val", func(r *reactive.ReadCtx) (any, error) {
+			return sig.Get(r), nil
+		})
+	})
+	a.RegisterAction(app.ActionDef{
+		Name:    "ping",
+		Handler: func(ac *app.ActionContext) error { return nil },
+	})
+	a.Handle("GET", "/custom-data", "Private custom endpoint", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("private-custom-payload"))
+	}))
+
+	h := a.Handler()
+
+	// 1. Anonymous requests to all data/ops/custom routes MUST return 401 without leaking data.
+	anonCases := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodGet, "/", ""},
+		{http.MethodPost, "/_pulse/input/rate", "rate=4.0"},
+		{http.MethodPost, "/_pulse/inputs", "rate=4.0"},
+		{http.MethodPost, "/_pulse/action/ping", ""},
+		{http.MethodPost, "/_pulse/reset", ""},
+		{http.MethodGet, "/_pulse/manifest", ""},
+		{http.MethodGet, "/metrics", ""},
+		{http.MethodGet, "/custom-data", ""},
+	}
+	for _, tc := range anonCases {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		if tc.body != "" {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("anonymous %s %s expected 401, got %d (%s)", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "secret-data") || strings.Contains(rec.Body.String(), "private-custom-payload") {
+			t.Fatalf("anonymous %s %s leaked response data", tc.method, tc.path)
+		}
+	}
+
+	// 2. Operational health probe and static Pulse assets remain reachable anonymously.
+	healthRec := httptest.NewRecorder()
+	h.ServeHTTP(healthRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if healthRec.Code != http.StatusOK || !strings.Contains(healthRec.Body.String(), `"status":"ok"`) {
+		t.Fatalf("anonymous GET /healthz expected 200 ok, got %d %s", healthRec.Code, healthRec.Body.String())
+	}
+	assetRec := httptest.NewRecorder()
+	h.ServeHTTP(assetRec, httptest.NewRequest(http.MethodGet, "/_pulse/assets/pulse.css", nil))
+	if assetRec.Code != http.StatusOK {
+		t.Fatalf("anonymous GET /_pulse/assets/pulse.css expected 200, got %d", assetRec.Code)
+	}
+
+	// 3. Authenticated principal succeeds on data and custom routes.
+	authReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	authReq.Header.Set("X-Forwarded-User", "viewer@corp.example")
+	authRec := httptest.NewRecorder()
+	h.ServeHTTP(authRec, authReq)
+	if authRec.Code != http.StatusOK || !strings.Contains(authRec.Body.String(), "secret-data:2.0") {
+		t.Fatalf("authenticated GET / expected 200 with output, got %d %s", authRec.Code, authRec.Body.String())
+	}
+}
