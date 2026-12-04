@@ -1,0 +1,106 @@
+{
+  "realm": "pulse",
+  "enabled": true,
+  "displayName": "Pulse SAML Broker Realm",
+  "roles": {
+    "realm": [
+      { "name": "pulse-admins", "description": "Mapped to Incident Console admin role" },
+      { "name": "pulse-operators", "description": "Mapped to Incident Console operator role" },
+      { "name": "pulse-viewers", "description": "Mapped to Incident Console viewer role" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "pulse-incident-console",
+      "name": "Pulse Incident Ops Console",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "replace-with-strong-client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://ops.example.com/auth/callback",
+        "http://127.0.0.1:8083/auth/callback"
+      ],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://ops.example.com/auth/login##http://127.0.0.1:8083/auth/login"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm-roles-id-token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "corp-saml-idp",
+      "displayName": "Company SAML 2.0 IdP",
+      "providerId": "saml",
+      "enabled": true,
+      "trustEmail": true,
+      "storeToken": false,
+      "firstBrokerLoginFlowAlias": "first broker login",
+      "config": {
+        "entityId": "https://sso.company.example/realms/pulse",
+        "idpEntityId": "https://idp.company.example/saml/metadata",
+        "singleSignOnServiceUrl": "https://idp.company.example/saml/sso",
+        "singleLogoutServiceUrl": "https://idp.company.example/saml/slo",
+        "nameIDPolicyFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+        "wantAssertionsSigned": "true",
+        "validateSignature": "true",
+        "signingCertificate": "REPLACE_WITH_COMPANY_IDP_X509_CERT_BASE64",
+        "syncMode": "FORCE"
+      }
+    }
+  ],
+  "identityProviderMappers": [
+    {
+      "name": "saml-admins-to-realm-role",
+      "identityProviderAlias": "corp-saml-idp",
+      "identityProviderMapper": "saml-role-idp-mapper",
+      "config": {
+        "syncMode": "FORCE",
+        "attribute.name": "memberOf",
+        "attribute.value": "corp-sre-admins",
+        "role": "pulse-admins"
+      }
+    },
+    {
+      "name": "saml-operators-to-realm-role",
+      "identityProviderAlias": "corp-saml-idp",
+      "identityProviderMapper": "saml-role-idp-mapper",
+      "config": {
+        "syncMode": "FORCE",
+        "attribute.name": "memberOf",
+        "attribute.value": "corp-oncall-ops",
+        "role": "pulse-operators"
+      }
+    },
+    {
+      "name": "saml-viewers-to-realm-role",
+      "identityProviderAlias": "corp-saml-idp",
+      "identityProviderMapper": "saml-role-idp-mapper",
+      "config": {
+        "syncMode": "FORCE",
+        "attribute.name": "memberOf",
+        "attribute.value": "corp-eng-viewers",
+        "role": "pulse-viewers"
+      }
+    }
+  ]
+}
