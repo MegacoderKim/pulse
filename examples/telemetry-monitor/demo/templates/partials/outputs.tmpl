@@ -1,0 +1,51 @@
+{{define "runtime_kpis"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Goroutines</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{.Goroutines}}</div>
+    <div class="pulse-kpi-sub">Updated {{.UpdatedAt}}</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Heap Alloc</div>
+    <div class="pulse-kpi-value">{{.AllocKB}} KB</div>
+    <div class="pulse-kpi-sub">GC cycles: {{.NumGC}}</div>
+  </div>
+  {{range .Counters}}
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">{{.Key}}</div>
+    <div class="pulse-kpi-value">{{.Val}}</div>
+    <div class="pulse-kpi-sub">telemetry.Collector</div>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{define "trace_table"}}
+<div class="pulse-card">
+  <div class="pulse-card-title mb-3">Custom Observer Event Ring</div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+    <thead><tr><th>Time</th><th>Kind</th><th>Detail</th><th class="has-text-right">Duration</th></tr></thead>
+    <tbody>
+      {{range .Rows}}
+      <tr>
+        <td><code>{{.Time}}</code></td>
+        <td><span class="tag is-light">{{.Kind}}</span></td>
+        <td>{{.Detail}}</td>
+        <td class="has-text-right">{{.DurUS}} µs</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="has-text-grey">Interact with controls to emit flushes and spans.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{define "prom_preview"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Prometheus Exposition (<code>GET {{.BasePath}}/metrics</code>)</span>
+  </div>
+  <pre class="pulse-graph-pre mb-0" style="max-height:310px; overflow-y:auto;">{{.MetricsText}}</pre>
+</div>
+{{end}}

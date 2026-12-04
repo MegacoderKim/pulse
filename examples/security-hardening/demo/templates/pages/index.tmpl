@@ -1,0 +1,56 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Security Hardening &amp; Rate-Limit Inspector</h1>
+  <p class="is-size-7 has-text-grey">Zero-dependency HTTP defense-in-depth via <code>pulse/security</code>: cryptographic per-request CSP nonces, strict security headers, and memory-bounded token-bucket rate limiting.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-6">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Live Token-Bucket Rate Limiter</span>
+        <span class="pulse-pill">Burst 4 · Refill 0.5/sec</span>
+      </div>
+      <p class="is-size-7 has-text-grey mb-3">Click <strong>Fire Single Probe</strong> rapidly 5 times or trigger a 6-request burst to observe real HTTP <code>429 Too Many Requests</code> + <code>Retry-After</code> enforcement.</p>
+      <div class="buttons are-small mb-3">
+        <button type="button" class="button is-primary" hx-post="{{.BasePath}}/probe" hx-target="#probe-status" hx-swap="innerHTML">
+          Fire Single Probe (POST /probe)
+        </button>
+        <button type="button" class="button is-warning is-light" hx-post="{{.BasePath}}/_pulse/action/burst_test" hx-swap="none">
+          Simulate 6-Request Burst
+        </button>
+      </div>
+      <div id="probe-status"></div>
+      <div id="limiter_panel">{{template "limiter_panel" .Outputs.limiter_panel}}</div>
+    </div>
+  </div>
+
+  <div class="column is-6">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Per-Request Cryptographic CSP Nonce</span>
+        <span class="pulse-pill pulse-pill-muted">128-bit crypto/rand</span>
+      </div>
+      <p class="is-size-7 has-text-grey mb-2">Every HTML response receives a fresh nonce via <code>security.NonceFromContext(ctx)</code>. Reload the page to see it rotate:</p>
+      <pre class="pulse-graph-pre mb-0">CSPNonce = "{{.CSPNonce}}"
+RequestID = "{{.RequestID}}"</pre>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-title mb-3">Active HeadersMiddleware Policy</div>
+      <div id="headers_panel">{{template "headers_panel" .Outputs.headers_panel}}</div>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts_extra"}}
+<script nonce="{{.CSPNonce}}">
+  document.addEventListener("htmx:beforeSwap", function(evt) {
+    if (evt.detail && evt.detail.xhr && evt.detail.xhr.status === 429) {
+      evt.detail.shouldSwap = true;
+      evt.detail.isError = false;
+    }
+  });
+</script>
+{{end}}

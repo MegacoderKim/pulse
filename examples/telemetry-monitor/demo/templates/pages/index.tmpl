@@ -1,0 +1,53 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Observability &amp; Live Telemetry Monitor</h1>
+  <p class="is-size-7 has-text-grey">Real-time view of Pulse's zero-dependency <code>telemetry.Collector</code>, a custom <code>telemetry.Observer</code> span recorder, live SSE runtime pushes, and Prometheus <code>/metrics</code> exposition.</p>
+</div>
+
+<div class="pulse-card mb-4">
+  <div class="columns is-vcentered">
+    <div class="column is-6">
+      <div class="pulse-control-header">
+        <label class="pulse-control-label">Synthetic Reactive Work Units (triggers flush metrics)</label>
+        <span class="pulse-control-value">{{.Inputs.work_units}}</span>
+      </div>
+      <input class="pulse-range" type="range" name="work_units" min="1" max="200" value="{{.Inputs.work_units}}"
+        hx-post="{{.BasePath}}/_pulse/input/work_units" hx-trigger="input changed delay:80ms" hx-swap="none">
+    </div>
+    <div class="column is-6 has-text-right">
+      <button type="button" class="button is-small is-primary" hx-post="{{.BasePath}}/_pulse/action/emit_span" hx-swap="none">
+        Emit Custom Span
+      </button>
+      <a class="button is-small is-light ml-2" href="{{.BasePath}}/metrics" target="_blank">Open Raw /metrics</a>
+      <span id="telem-sse-badge" class="pulse-pill pulse-pill-muted ml-2">SSE connecting…</span>
+    </div>
+  </div>
+</div>
+
+<div id="runtime_kpis" class="mb-4">{{template "runtime_kpis" .Outputs.runtime_kpis}}</div>
+
+<div class="columns">
+  <div class="column is-6">
+    <div id="trace_table">{{template "trace_table" .Outputs.trace_table}}</div>
+  </div>
+  <div class="column is-6">
+    <div id="prom_preview">{{template "prom_preview" .Outputs.prom_preview}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts_extra"}}
+<script nonce="{{.CSPNonce}}">
+  (function() {
+    var es = new EventSource("{{.BasePath}}/events");
+    es.addEventListener("status", function(e) {
+      var b = document.getElementById("telem-sse-badge");
+      if (b) { b.textContent = e.data; b.classList.remove("pulse-pill-muted"); }
+    });
+    es.addEventListener("metrics", function(e) {
+      var el = document.getElementById("runtime_kpis");
+      if (el) el.innerHTML = e.data;
+    });
+  })();
+</script>
+{{end}}

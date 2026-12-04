@@ -1,0 +1,63 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Event-Driven Modular Workspace</h1>
+  <p class="is-size-7 has-text-grey">Three decoupled Go modules (<code>order-intake</code> → <code>risk-scorer</code> → <code>ledger-audit</code>) communicating exclusively over <code>events.MemoryBus</code> topics and wildcard <code>"*"</code> subscriptions.</p>
+</div>
+
+<div id="bus_kpis" class="mb-4">{{template "bus_kpis" .Outputs.bus_kpis}}</div>
+
+<div class="columns">
+  <div class="column is-4">
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Module 1: Order Intake</span>
+        <span class="pulse-pill">Publishes order.created</span>
+      </div>
+      <form hx-post="{{.BasePath}}/_pulse/action/submit_order" hx-swap="none">
+        <div class="field">
+          <label class="label is-size-7">Customer</label>
+          <input class="input is-small" type="text" name="customer" value="Apex Robotics" required>
+        </div>
+        <div class="field">
+          <label class="label is-size-7">Amount (USD)</label>
+          <input class="input is-small" type="number" name="amount" value="6200" min="10" step="10" required>
+        </div>
+        <div class="field">
+          <label class="label is-size-7">Payment Corridor</label>
+          <div class="select is-small is-fullwidth">
+            <select name="corridor">
+              <option value="domestic">Domestic (Low Risk)</option>
+              <option value="cross-border" selected>Cross-Border (+30 risk)</option>
+              <option value="high-risk">High-Risk Corridor (+55 risk)</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" class="button is-small is-primary is-fullwidth mt-3">Publish Order Event</button>
+      </form>
+      <p class="is-size-7 has-text-grey mt-3"><code>risk-scorer</code> flags any order scoring ≥ 65/100; <code>ledger-audit</code> subscribes to <code>"*"</code>.</p>
+    </div>
+  </div>
+
+  <div class="column is-8">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-title mb-3">Module 2 &amp; 3: Scored Order Ledger</div>
+      <div id="orders_table">{{template "orders_table" .Outputs.orders_table}}</div>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Live events.Bus Wildcard Stream</span>
+        <div class="select is-small">
+          <select name="topic" hx-post="{{.BasePath}}/_pulse/input/topic" hx-trigger="change" hx-swap="none">
+            <option value="all" {{if eq .Inputs.topic "all"}}selected{{end}}>All Topics (*)</option>
+            <option value="order.created" {{if eq .Inputs.topic "order.created"}}selected{{end}}>order.created</option>
+            <option value="risk.cleared" {{if eq .Inputs.topic "risk.cleared"}}selected{{end}}>risk.cleared</option>
+            <option value="risk.flagged" {{if eq .Inputs.topic "risk.flagged"}}selected{{end}}>risk.flagged</option>
+          </select>
+        </div>
+      </div>
+      <div id="event_feed">{{template "event_feed" .Outputs.event_feed}}</div>
+    </div>
+  </div>
+</div>
+{{end}}

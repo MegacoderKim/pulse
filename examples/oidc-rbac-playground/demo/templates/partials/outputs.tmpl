@@ -1,0 +1,37 @@
+{{define "idp_stats"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Embedded Loopback OIDC IdP (RSA-2048)</span>
+    <span class="pulse-pill">PKCE S256 Verified: {{.PKCEVerified}}</span>
+  </div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+    <tbody>
+      <tr><td>Discovery Issuer</td><td><code>{{.Issuer}}</code></td></tr>
+      <tr><td>Configured Callback</td><td><code style="word-break:break-all;">{{.RedirectURL}}</code></td></tr>
+      <tr><td>RS256 ID Tokens Issued</td><td class="has-text-weight-semibold">{{.TokensIssued}}</td></tr>
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{define "rolemap_result"}}
+{{if .Error}}
+<div class="notification is-danger is-light py-2 px-3 is-size-7">{{.Error}}</div>
+{{else}}
+<div class="box p-3 mb-0" style="background:var(--pulse-surface-alt); border:1px solid var(--pulse-border); box-shadow:none;">
+  <p class="is-size-7 mb-2"><strong>Input Groups:</strong> {{range .Groups}}<code class="mr-1">{{.}}</code>{{else}}<span class="has-text-grey">(none)</span>{{end}}</p>
+  <p class="is-size-7 mb-2"><strong>Resolved Roles:</strong> {{range .Roles}}<span class="tag is-success is-light mr-1">{{.}}</span>{{else}}<span class="tag is-warning is-light">0 roles (denied by default)</span>{{end}}</p>
+  <p class="is-size-7 has-text-grey mb-0"><strong>CanonicalSubject:</strong> <code style="word-break:break-all;">{{.Canonical}}</code></p>
+</div>
+{{end}}
+{{end}}
+
+{{define "action_log"}}
+<ul class="is-size-7">
+  {{range .Entries}}
+  <li class="py-1" style="border-bottom:1px solid var(--pulse-border);">✓ {{.}}</li>
+  {{else}}
+  <li class="has-text-grey">No privileged actions executed yet.</li>
+  {{end}}
+</ul>
+{{end}}

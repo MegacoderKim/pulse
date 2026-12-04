@@ -1,0 +1,52 @@
+{{define "tool_runner"}}
+<div class="is-flex is-justify-content-space-between is-align-items-center mb-2">
+  <span class="pulse-card-title">Registered MCP Tools</span>
+  <span class="pulse-pill">Pool Workers: {{.Workers}}</span>
+</div>
+<table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-3">
+  <thead><tr><th>Tool</th><th>Mode</th><th class="has-text-right">Run</th></tr></thead>
+  <tbody>
+    {{$bp := .BasePath}}
+    {{range .Tools}}
+    <tr>
+      <td><code>{{.Name}}</code><br><span class="has-text-grey">{{.Description}}</span></td>
+      <td>{{if .ReadOnly}}<span class="tag is-info is-light">ReadOnly</span>{{else}}<span class="tag is-warning is-light">Write</span>{{end}}</td>
+      <td class="has-text-right">
+        <button type="button" class="button is-small is-light"
+          hx-post="{{$bp}}/_pulse/action/invoke_tool" hx-vals='{"tool":"{{.Name}}"}' hx-swap="none">
+          Invoke
+        </button>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+<p class="pulse-card-title mb-2">Last Tool Output</p>
+<pre class="pulse-graph-pre mb-0" style="max-height:220px; overflow-y:auto;">{{.LastResult}}</pre>
+{{end}}
+
+{{define "context_preview"}}
+<p class="is-size-7 has-text-grey mb-2">Compiled payload size: <strong>{{.Bytes}} bytes</strong> (compact manifest + graph + routes + goal).</p>
+<pre class="pulse-graph-pre mb-0" style="max-height:420px; overflow-y:auto;">{{.JSON}}</pre>
+{{end}}
+
+{{define "audit_panel"}}
+<div class="pulse-card">
+  <div class="pulse-card-title mb-3">agent.AuditLog (Secret-Free Structured Trace)</div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+    <thead><tr><th>Actor</th><th>Tool</th><th>Policy</th><th class="has-text-right">µs</th></tr></thead>
+    <tbody>
+      {{range .Entries}}
+      <tr>
+        <td><code>{{.Actor}}</code></td>
+        <td><code>{{.Tool}}</code></td>
+        <td>{{if .Allowed}}<span class="tag is-success is-light">Allowed</span>{{else}}<span class="tag is-danger is-light">Denied</span>{{end}}</td>
+        <td class="has-text-right">{{.DurationMicros}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="has-text-grey">Click Invoke on any tool above to inspect live AuditLog entries.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

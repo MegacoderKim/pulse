@@ -1,0 +1,64 @@
+{{define "bus_kpis"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Orders Processed</div>
+    <div class="pulse-kpi-value">{{.Orders}}</div>
+    <div class="pulse-kpi-sub">Across 3 decoupled modules</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Cleared</div>
+    <div class="pulse-kpi-value pulse-kpi-positive">{{.Cleared}}</div>
+    <div class="pulse-kpi-sub">${{printf "%.0f" .Volume}} approved vol</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Flagged</div>
+    <div class="pulse-kpi-value pulse-kpi-danger">{{.Flagged}}</div>
+    <div class="pulse-kpi-sub">risk.flagged topic</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Bus History</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{.BusHistory}}</div>
+    <div class="pulse-kpi-sub">Ring-buffered events</div>
+  </div>
+</div>
+{{end}}
+
+{{define "orders_table"}}
+<table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+  <thead><tr><th>ID</th><th>Customer</th><th>Corridor</th><th class="has-text-right">Amount</th><th class="has-text-right">Risk Score</th><th>Decision</th></tr></thead>
+  <tbody>
+    {{range .Orders}}
+    <tr>
+      <td><code>{{.ID}}</code></td>
+      <td class="has-text-weight-semibold">{{.Customer}}</td>
+      <td>{{.Corridor}}</td>
+      <td class="has-text-right">${{printf "%.0f" .Amount}}</td>
+      <td class="has-text-right">{{.Score}}/100</td>
+      <td>
+        {{if eq .Status "cleared"}}<span class="tag is-success is-light">Cleared</span>
+        {{else if eq .Status "flagged"}}<span class="tag is-danger is-light">Flagged</span>
+        {{else}}<span class="tag is-light">{{.Status}}</span>{{end}}
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}
+
+{{define "event_feed"}}
+<table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+  <thead><tr><th>Time</th><th>Topic</th><th>Source Module</th><th>Detail</th></tr></thead>
+  <tbody>
+    {{range .Events}}
+    <tr>
+      <td><code>{{.Time}}</code></td>
+      <td><code>{{.Topic}}</code></td>
+      <td><span class="tag is-light">{{.Source}}</span></td>
+      <td>{{.Summary}}</td>
+    </tr>
+    {{else}}
+    <tr><td colspan="4" class="has-text-grey">No events matching <code>{{.Topic}}</code>.</td></tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}
