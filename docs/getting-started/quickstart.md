@@ -31,13 +31,18 @@ go run ./cmd/pulse inspect --url http://localhost:8080 --format mermaid
 
 ## 3. Scaffold a New Pulse App
 
-Use `pulse new` to generate a self-contained starter application:
+Install the CLI and generate a self-contained starter application:
 
 ```bash
-go run ./cmd/pulse new my-dashboard --pulse-dir .
+go install github.com/MegacoderKim/pulse/cmd/pulse@latest
+
+pulse new my-dashboard
 cd my-dashboard
-go run . --dev
+go mod tidy
+pulse dev --addr :8080
 ```
+
+*(Developing against a local checkout of Pulse? Pass `--pulse-dir /path/to/pulse` to `pulse new` to add a local `replace` directive in `go.mod`.)*
 
 ## 4. Build a Single-Binary Production Executable
 

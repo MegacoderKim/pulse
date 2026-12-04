@@ -54,7 +54,7 @@ func runNew(args []string) error {
 		return fmt.Errorf("directory %q already exists", targetDir)
 	}
 
-	reqVersion := "v0.4.0"
+	reqVersion := "v" + version
 	replaceLine := ""
 	if *pulseDir != "" {
 		absPulse, err := filepath.Abs(*pulseDir)
@@ -264,6 +264,10 @@ func main() {
 		}
 	}
 
-	fmt.Printf("Created Pulse app in %s\n\nNext steps:\n  cd %s\n  go run . --dev\n", targetDir, name)
+	fmt.Print(formatNewNextSteps(targetDir, name))
 	return nil
+}
+
+func formatNewNextSteps(targetDir, name string) string {
+	return fmt.Sprintf("Created Pulse app in %s\n\nNext steps:\n  cd %s\n  go mod tidy\n  pulse dev --addr :8080\n", targetDir, name)
 }

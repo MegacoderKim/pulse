@@ -43,6 +43,33 @@ jobs:
           go build ./examples/charts-studio
           GOOS=darwin GOARCH=arm64 go build ./cmd/pulse ./examples/population ./examples/charts-studio
 
+      - name: Smoke-Test pulse new Outside Repo (Released Module)
+        run: |
+          set -euo pipefail
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          go build -o "$TMP_DIR/pulse" ./cmd/pulse
+          (
+            DEV_PID=""
+            trap 'if [ -n "$DEV_PID" ]; then kill -TERM "$DEV_PID" 2>/dev/null || true; wait "$DEV_PID" 2>/dev/null || true; fi' EXIT
+            cd "$TMP_DIR"
+            ./pulse new smoke-app
+            cd smoke-app
+            go mod tidy
+            ../pulse dev --addr 127.0.0.1:18089 &
+            DEV_PID=$!
+            for i in $(seq 1 40); do
+              STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18089/healthz || true)
+              if [ "$STATUS" = "200" ]; then
+                echo "smoke-app /healthz returned HTTP 200"
+                exit 0
+              fi
+              sleep 0.5
+            done
+            echo "smoke-app failed to return HTTP 200 on /healthz"
+            exit 1
+          )
+
   docs-check:
     name: MkDocs Strict Build
     runs-on: ubuntu-latest

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -32,6 +33,9 @@ func runDev(args []string) error {
 	defer stop()
 
 	binFile := filepath.Join(os.TempDir(), fmt.Sprintf("pulse-dev-%d", os.Getpid()))
+	if runtime.GOOS == "windows" {
+		binFile += ".exe"
+	}
 	defer os.Remove(binFile)
 
 	var running *exec.Cmd
@@ -77,7 +81,11 @@ func runDev(args []string) error {
 			return
 		}
 		running = cmd
-		fmt.Printf("[pulse dev] running on http://localhost%s\n", *addr)
+		displayURL := "http://" + *addr
+		if strings.HasPrefix(*addr, ":") {
+			displayURL = "http://localhost" + *addr
+		}
+		fmt.Printf("[pulse dev] running on %s\n", displayURL)
 	}
 
 	lastSnap := snapshotWatchedFiles(absDir)

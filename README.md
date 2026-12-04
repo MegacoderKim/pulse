@@ -94,7 +94,11 @@ docker compose up --build
 go install github.com/MegacoderKim/pulse/cmd/pulse@latest
 
 pulse new my-dashboard
+cd my-dashboard
+go mod tidy
 pulse dev --addr :8080
+
+# In a second terminal:
 pulse inspect --url http://localhost:8080 --format mermaid
 pulse mcp --url http://localhost:8080
 ```

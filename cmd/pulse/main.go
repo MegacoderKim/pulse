@@ -60,8 +60,8 @@ Commands:
   version         Print Pulse CLI version
 
 Examples:
-  pulse new metrics-board
-  pulse dev --addr :8080
+  pulse new my-dashboard
+  cd my-dashboard && go mod tidy && pulse dev --addr :8080
   pulse inspect --url http://localhost:8080 --format mermaid
   pulse mcp --url http://localhost:8080
 `)

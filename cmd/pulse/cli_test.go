@@ -66,6 +66,42 @@ func TestRunNewValidationAndScaffolding(t *testing.T) {
 	if err := runNew([]string{"demo-app"}); err == nil {
 		t.Fatalf("expected error when directory already exists")
 	}
+
+	// Generating without --pulse-dir pins the released version with no replace directive.
+	if err := runNew([]string{"released-app"}); err != nil {
+		t.Fatalf("runNew(released-app) failed: %v", err)
+	}
+	relModBytes, err := os.ReadFile(filepath.Join(tmp, "released-app/go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	relMod := string(relModBytes)
+	wantReq := "require github.com/MegacoderKim/pulse v" + version
+	if !strings.Contains(relMod, wantReq) || strings.Contains(relMod, "replace ") {
+		t.Fatalf("expected released go.mod with %q and no replace, got:\n%s", wantReq, relMod)
+	}
+}
+
+func TestNewInstructionsMatchREADME(t *testing.T) {
+	readmeBytes, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatalf("read README.md: %v", err)
+	}
+	readme := string(readmeBytes)
+
+	steps := formatNewNextSteps("/tmp/my-dashboard", "my-dashboard")
+	for _, cmd := range []string{
+		"cd my-dashboard",
+		"go mod tidy",
+		"pulse dev --addr :8080",
+	} {
+		if !strings.Contains(steps, cmd) {
+			t.Fatalf("generated next steps missing %q:\n%s", cmd, steps)
+		}
+		if !strings.Contains(readme, cmd) {
+			t.Fatalf("README.md missing matching CLI step %q", cmd)
+		}
+	}
 }
 
 func TestRunInspectFormatsAndErrors(t *testing.T) {
