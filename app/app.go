@@ -44,10 +44,17 @@ type Config struct {
 	Authenticator     Authenticator
 	// RequireAuth rejects anonymous requests (PrincipalFromContext(ctx) == nil)
 	// with HTTP 401 Unauthorized across all application data, input, action,
-	// manifest, metrics, and custom routes while keeping /healthz and static
-	// /_pulse/assets/ reachable for health probes and static asset loading.
-	RequireAuth       bool
-	SecurityHeaders   *security.HeadersConfig
+	// manifest, metrics, and custom routes while keeping /healthz, static
+	// /_pulse/assets/, and HandlePublic routes (e.g. OIDC login/callback/logout)
+	// reachable.
+	RequireAuth bool
+	// LoginPath is an optional local route (such as "/auth/login") that
+	// unauthenticated browser GET / requests redirect to (302 Found) when
+	// RequireAuth is enabled. Reactive /_pulse/* endpoints, APIs, and protected
+	// custom routes (such as SSE streams) still return 401 Unauthorized (with
+	// HX-Redirect set on HTMX requests).
+	LoginPath       string
+	SecurityHeaders *security.HeadersConfig
 	RateLimiter       *security.RateLimiter
 	OpsRole           string
 	MaxBodyBytes      int64
@@ -110,6 +117,11 @@ type computedDecl struct {
 	deps []string
 }
 
+type registeredRoute struct {
+	pattern string
+	handler http.Handler
+}
+
 // App is the top-level Pulse application combining modules, typed inputs,
 // per-session reactive runtimes, rendering, HTMX OOB updates, and HTTP ops.
 type App struct {
@@ -126,6 +138,7 @@ type App struct {
 	sessionInit         []func(rt *Runtime)
 	moduleNames         []string
 	extraRoutes         []RouteManifest
+	publicRoutes        []registeredRoute
 	customMux           *http.ServeMux
 
 	rtMu     sync.RWMutex
@@ -299,8 +312,8 @@ func (a *App) OnSessionInit(fn func(rt *Runtime)) {
 	}
 }
 
-// Handle registers an additional application HTTP route and records it in the
-// AppManifest.
+// Handle registers an additional application HTTP route (protected by
+// Config.RequireAuth when enabled) and records it in the AppManifest.
 func (a *App) Handle(method, pattern, description string, h http.Handler) {
 	fullPattern := pattern
 	if method != "" && !strings.Contains(pattern, " ") {
@@ -312,6 +325,37 @@ func (a *App) Handle(method, pattern, description string, h http.Handler) {
 		Pattern:     pattern,
 		Description: description,
 	})
+}
+
+// HandlePublic registers an unauthenticated HTTP route (such as OIDC login,
+// callback, or logout handlers) that bypasses Config.RequireAuth while still
+// receiving CSRF protection, security headers, request IDs, and panic recovery.
+func (a *App) HandlePublic(method, pattern, description string, h http.Handler) {
+	fullPattern := pattern
+	if method != "" && !strings.Contains(pattern, " ") {
+		fullPattern = method + " " + pattern
+	}
+	a.publicRoutes = append(a.publicRoutes, registeredRoute{
+		pattern: fullPattern,
+		handler: h,
+	})
+	a.extraRoutes = append(a.extraRoutes, RouteManifest{
+		Method:      method,
+		Pattern:     pattern,
+		Description: description,
+	})
+}
+
+// ClearSession removes the caller's reactive session from the session store
+// and in-memory runtime cache and expires the signed session cookie.
+func (a *App) ClearSession(w http.ResponseWriter, r *http.Request) {
+	if sid, err := a.cfg.CookieCodec.Read(r); err == nil && sid != "" {
+		_ = a.cfg.SessionStore.Delete(r.Context(), sid)
+		a.rtMu.Lock()
+		delete(a.runtimes, sid)
+		a.rtMu.Unlock()
+	}
+	a.cfg.CookieCodec.Clear(w)
 }
 
 // Close releases infrastructure resources (such as the session store reaper).
@@ -544,10 +588,37 @@ func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	guard := func(h http.Handler) http.Handler {
-		if a.cfg.RequireAuth {
-			return RequireAuthenticated(h)
+		if !a.cfg.RequireAuth {
+			return h
 		}
-		return h
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if PrincipalFromContext(r.Context()) == nil {
+				if a.cfg.LoginPath != "" && strings.EqualFold(r.Header.Get("HX-Request"), "true") {
+					w.Header().Set("HX-Redirect", a.pathFor(a.cfg.LoginPath))
+				}
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
+	}
+	guardPage := func(h http.Handler) http.Handler {
+		if !a.cfg.RequireAuth {
+			return h
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if PrincipalFromContext(r.Context()) == nil {
+				if a.cfg.LoginPath != "" &&
+					!strings.EqualFold(r.Header.Get("HX-Request"), "true") &&
+					!strings.Contains(r.Header.Get("Accept"), "application/json") {
+					http.Redirect(w, r, a.pathFor(a.cfg.LoginPath), http.StatusFound)
+					return
+				}
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
 	}
 
 	// Embedded Pulse static assets (htmx.min.js, bulma.min.css, pulse.css, pulse.js).
@@ -555,6 +626,11 @@ func (a *App) Handler() http.Handler {
 
 	// Operational health endpoint (intentionally reachable for liveness/readiness probes).
 	mux.HandleFunc("GET /healthz", a.handleHealth)
+
+	// Explicitly registered public routes (e.g. OIDC login, callback, logout).
+	for _, pr := range a.publicRoutes {
+		mux.Handle(pr.pattern, pr.handler)
+	}
 
 	// Optional Prometheus metrics endpoint (gated by OpsRole and/or RequireAuth).
 	if a.cfg.Telemetry != nil {
@@ -590,7 +666,7 @@ func (a *App) Handler() http.Handler {
 	mux.Handle("POST /_pulse/reset", guard(http.HandlerFunc(a.handleReset)))
 
 	// Main application page + fallback to custom routes.
-	mux.Handle("GET /{$}", guard(http.HandlerFunc(a.handleIndex)))
+	mux.Handle("GET /{$}", guardPage(http.HandlerFunc(a.handleIndex)))
 	mux.Handle("/", guard(a.customMux))
 
 	// Protect state-changing requests with Go stdlib CrossOriginProtection.
