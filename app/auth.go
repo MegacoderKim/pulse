@@ -9,7 +9,7 @@ import (
 const principalKey ctxKey = "pulse_principal"
 
 // Principal represents an authenticated user or service identity attached to a
-// request. Inspired by Anvil's built-in user & role checks without vendor lock-in.
+// request, enabling built-in RBAC route and action guards without vendor lock-in.
 type Principal struct {
 	ID    string   `json:"id"`
 	Name  string   `json:"name"`

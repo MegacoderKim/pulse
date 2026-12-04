@@ -14,8 +14,8 @@ import (
 	"github.com/MegacoderKim/pulse/session"
 )
 
-// ActionContext is passed to named server Actions (Pulse's Go-idiomatic
-// equivalent of Anvil's @anvil.server.callable).
+// ActionContext is passed to named server Actions invoked via
+// POST /_pulse/action/{name}.
 type ActionContext struct {
 	context.Context
 	Runtime   *Runtime

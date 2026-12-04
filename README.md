@@ -6,9 +6,9 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/MegacoderKim/pulse.svg)](https://pkg.go.dev/github.com/MegacoderKim/pulse)
 [![License: MIT](https://img.shields.io/badge/License-MIT-indigo.svg)](LICENSE)
 
-**Go-native reactive web apps with server-rendered HTML, HTMX, and Bulma — compiled into a single zero-dependency binary.**
+**Build live, reactive web apps and internal tools entirely in Go — one static binary, zero JavaScript build pipeline, and zero third-party Go dependencies.**
 
-Pulse brings the reactive mental model made famous by [Shiny](https://shiny.posit.co/py/) and internal-tool ergonomics inspired by [Anvil](https://anvil.works/) into idiomatic Go: declare typed inputs, derive memoized computed models, and let Pulse stream **only invalidated HTML fragments** over standard HTTP using `hx-swap-oob`.
+Declare typed inputs, compose memoized derived models, and bind server-rendered HTML outputs directly in idiomatic Go. When a user moves a slider, filters a table, or triggers a role-guarded action, Pulse recalculates **only the invalidated dependency subgraph** in microseconds and streams surgical HTML fragment updates over standard HTTP using HTMX `hx-swap-oob`.
 
 📖 **Documentation:** [https://megacoderkim.github.io/pulse/](https://megacoderkim.github.io/pulse/)
 
@@ -70,7 +70,7 @@ make examples
 | 1 | **Population Projection** | `http://localhost:8080` | Memoized SVG chart, 8 selective OOB outputs, dark mode, live trace & DAG SVG |
 | 2 | **SSE Background Task Runner** | `http://localhost:8081` | Non-blocking `reactive.Task[T]` Monte Carlo simulation + live SSE progress |
 | 3 | **CSV Data Explorer** | `http://localhost:8082` | Multipart CSV upload Action, live filter/sort table, category bars |
-| 4 | **Incident Ops Console** | `http://localhost:8083` | Anvil-style RBAC Actions, `events.Bus` audit log, `app.Namespace` SLA cards |
+| 4 | **Incident Ops Console** | `http://localhost:8083` | Role-guarded RBAC Actions, `events.Bus` audit log, `app.Namespace` SLA cards |
 | 5 | **Multi-App Suite** | `http://localhost:8084` | `/pricing/` & `/capacity/` multi-mount, durable `FileStore`, URL bookmarks, `/metrics` |
 | 6 | **Charts Studio** | `http://localhost:8085` | 6 complex SVG charts (Candlestick+SMA+Volume, Forecast Fan, 7×24 Heatmap, OLS Bubble Scatter, Waterfall, Donut) + Dark Mode |
 

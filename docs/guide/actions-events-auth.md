@@ -1,6 +1,6 @@
 # Actions, Events, SSE, Auth & Telemetry
 
-Pulse v0.2 completes the RFC-001 runtime ports and adds Anvil-inspired internal-tool ergonomics—all with zero external Go dependencies.
+Pulse includes batteries-included primitives for full-stack internal tools — typed server actions, live event broadcasting, SSE streaming, namespaced modules, and RBAC guards — all with zero external Go dependencies.
 
 ## 1. Typed Server Actions (`app.ActionDef`)
 

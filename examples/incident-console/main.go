@@ -123,7 +123,7 @@ func (m *IncidentModule) Mount(a *app.App) error {
 		})
 	})
 
-	// Anvil-style typed Server Actions with Role Guards + EventBus publishing!
+	// Typed Server Actions with Role Guards + EventBus publishing!
 	a.RegisterAction(app.ActionDef{
 		Name:         "ack_incident",
 		Description:  "Acknowledge an incident (requires operator role)",
@@ -204,7 +204,7 @@ func buildApp(devMode bool) (*app.App, error) {
 	a := app.New(app.Config{
 		Name:           "Pulse — Incident Ops Console",
 		Version:        "0.2.0",
-		Description:    "Anvil-inspired internal operations tool with role-guarded Actions, EventBus audit log, and namespaced multi-region SLA modules.",
+		Description:    "Internal operations console with role-guarded Server Actions, live EventBus audit log, and namespaced multi-region SLA modules.",
 		Renderer:       renderer,
 		Telemetry:      telemetry.NewCollector(nil),
 		DevMode:        devMode,

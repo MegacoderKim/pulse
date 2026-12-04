@@ -2,12 +2,12 @@
 
 Because Pulse compiles your Go code, HTML templates, HTMX, Bulma CSS, and Pulse theme into a **single static binary**, container images are tiny (~20 MB), start in milliseconds, and run identically locally and in production.
 
-## Run All 5 Examples Locally with Docker Compose
+## Run All 6 Examples Locally with Docker Compose
 
 From the repository root:
 
 ```bash
-# Build and start all 5 example apps
+# Build and start all 6 example apps
 docker compose up --build
 ```
 
@@ -16,8 +16,9 @@ docker compose up --build
 | `population` | `http://localhost:8080` | Flagship SVG projection dashboard, memoized graph, live trace |
 | `task-stream` | `http://localhost:8081` | Non-blocking `reactive.Task[T]` + live SSE streaming |
 | `csv-explorer` | `http://localhost:8082` | Multipart CSV upload, reactive search/filter/sort table |
-| `incident-console` | `http://localhost:8083` | Anvil-style RBAC Actions, EventBus audit feed, namespaced modules |
+| `incident-console` | `http://localhost:8083` | Role-guarded RBAC Actions, EventBus audit feed, namespaced modules |
 | `multi-app` | `http://localhost:8084` | Multi-app mounting (`/pricing/`, `/capacity/`), `FileStore` volume, `/metrics` |
+| `charts-studio` | `http://localhost:8085` | 6 zero-JS dark-mode SVG charts across 3 disjoint reactive subgraphs |
 
 To also serve the MkDocs documentation locally via Docker (`http://localhost:8000`):
 
