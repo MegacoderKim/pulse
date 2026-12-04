@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/MegacoderKim/pulse/app"
@@ -102,6 +104,7 @@ type IncidentModule struct {
 	repo          store.Repository
 	pageSize      int
 	allowDemoAuth bool
+	changeSeq     atomic.Uint64
 }
 
 func (m *IncidentModule) Name() string { return "incidents" }
@@ -205,24 +208,44 @@ func (m *IncidentModule) Mount(a *app.App) error {
 		},
 	})
 
-	// Protected incident event stream (requires verified Principal when RequireAuth is enabled
-	// and a valid signed session cookie).
+	// Protected live incident update stream (requires verified Principal when RequireAuth
+	// is enabled and a valid signed session cookie). Publishes monotonic revision IDs so
+	// other open sessions refresh their own filtered/scoped views automatically, and
+	// browsers that reconnect with Last-Event-ID after a disconnect immediately catch up.
 	broker := sse.NewBroker()
 	a.Bus().Subscribe("*", func(_ context.Context, ev events.Event) error {
 		if strings.HasPrefix(ev.Topic, "incident.") {
+			rev := m.changeSeq.Add(1)
+			revStr := strconv.FormatUint(rev, 10)
 			broker.Publish("incidents", sse.Event{
-				Name: ev.Topic,
-				Data: fmt.Sprint(ev.Payload),
+				ID:   revStr,
+				Name: "incident_changed",
+				Data: revStr,
 			})
 		}
 		return nil
 	})
-	a.Handle("GET", "/events", "Protected SSE stream of incident status notifications", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	a.Handle("GET", "/events", "Protected SSE stream for live cross-session incident updates", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := a.VerifySession(r); err != nil {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		broker.ServeTopic(w, r, "incidents", &sse.Event{Name: "connected", Data: "ok"})
+		curRev := m.changeSeq.Load()
+		curStr := strconv.FormatUint(curRev, 10)
+		initial := &sse.Event{ID: curStr, Name: "connected", Data: curStr}
+
+		// Reconnecting browsers send Last-Event-ID (or ?last_event_id=). If commits
+		// happened while disconnected, emit an immediate incident_changed catch-up frame!
+		lastRaw := strings.TrimSpace(r.Header.Get("Last-Event-ID"))
+		if lastRaw == "" {
+			lastRaw = strings.TrimSpace(r.URL.Query().Get("last_event_id"))
+		}
+		if lastRaw != "" {
+			if lastRev, err := strconv.ParseUint(lastRaw, 10, 64); err != nil || lastRev < curRev {
+				initial = &sse.Event{ID: curStr, Name: "incident_changed", Data: curStr}
+			}
+		}
+		broker.ServeTopic(w, r, "incidents", initial)
 	}))
 
 	// Demo role switcher is mounted ONLY when AllowDemoAuth is explicitly opted in.

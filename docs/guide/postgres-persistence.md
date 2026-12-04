@@ -30,12 +30,13 @@ Pulse keeps its **core framework module (`go.mod`) 100% Go standard library**. D
 
 ---
 
-## Multi-Session Refresh Behavior
+## Multi-Session Live Updates & Manual Refresh
 
-- Each browser session keeps its own memoized reactive runtime.
-- **Refresh button (`↻ Refresh`):** Clicking **Refresh** invokes `POST /_pulse/action/refresh_incidents`, which invalidates and re-queries both `incident_table` and `audit_feed` from PostgreSQL while preserving the operator's selected severity filter and page. If a read fails, an inline error alert with a **Retry** button is rendered.
-- **Browser reload (`GET /`):** Full-page reloads invalidate cached session outputs so a second operator reloading the page immediately sees committed updates and audit entries from other sessions.
-- *(Real-time push updates to idle open tabs without clicking Refresh are planned in Milestone 12.)*
+- Each browser session keeps its own memoized reactive runtime and independent severity filter / pagination state.
+- **Live SSE updates (`/events`):** When Operator A acknowledges or resolves an incident, Pulse publishes a monotonic revision event (`event: incident_changed`) over the authenticated SSE stream (`/events`). Open browser sessions automatically invoke `POST /_pulse/action/refresh_incidents` inside their own session, updating `#incident_table` and `#audit_feed` while preserving each operator's selected filter and RBAC scope.
+- **Reconnect catch-up (`Last-Event-ID`):** If a browser disconnects while another operator commits an update, reconnecting to `/events` with `Last-Event-ID` immediately triggers a catch-up `incident_changed` event so the browser fetches the latest committed state without manual reload.
+- **Manual Refresh (`↻ Refresh`) & Retry:** Operators can also click **Refresh** at any time; if a read fails, an inline error alert with a **Retry** button is rendered.
+- **Browser reload (`GET /`):** Full-page reloads invalidate cached session outputs so a reloaded browser immediately sees committed updates and audit entries from PostgreSQL.
 
 ---
 
