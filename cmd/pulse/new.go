@@ -28,11 +28,12 @@ func runNew(args []string) error {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	modulePath := fs.String("module", "", "Go module path (defaults to app name)")
 	pulseDir := fs.String("pulse-dir", "", "Optional local path to Pulse repo (adds go.mod replace directive)")
+	pulseVersion := fs.String("pulse-version", "", "Optional Pulse module version to require (defaults to latest published release)")
 	if err := fs.Parse(flagArgs); err != nil {
 		return err
 	}
 	if len(posArgs) < 1 {
-		return fmt.Errorf("usage: pulse new <app-name> [--module <path>] [--pulse-dir <local-pulse-path>]")
+		return fmt.Errorf("usage: pulse new <app-name> [--module <path>] [--pulse-dir <local-pulse-path>] [--pulse-version <vX.Y.Z>]")
 	}
 
 	name := strings.TrimSpace(posArgs[0])
@@ -54,7 +55,13 @@ func runNew(args []string) error {
 		return fmt.Errorf("directory %q already exists", targetDir)
 	}
 
-	reqVersion := "v" + version
+	reqVersion := strings.TrimSpace(*pulseVersion)
+	if reqVersion == "" {
+		reqVersion = defaultModuleVersion
+	}
+	if !strings.HasPrefix(reqVersion, "v") {
+		return fmt.Errorf("invalid --pulse-version %q: must start with 'v'", reqVersion)
+	}
 	replaceLine := ""
 	if *pulseDir != "" {
 		absPulse, err := filepath.Abs(*pulseDir)

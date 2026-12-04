@@ -30,7 +30,8 @@ jobs:
             EXT=""
             if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
             echo "Building pulse_${GOOS}_${GOARCH}${EXT}"
-            CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags="-s -w" \
+            CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath \
+              -ldflags="-s -w -X main.version=${GITHUB_REF_NAME#v} -X main.defaultModuleVersion=${GITHUB_REF_NAME}" \
               -o "dist/pulse_${GOOS}_${GOARCH}${EXT}" ./cmd/pulse
             CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags="-s -w" \
               -o "dist/pulse-population_${GOOS}_${GOARCH}${EXT}" ./examples/population

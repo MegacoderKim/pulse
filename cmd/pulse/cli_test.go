@@ -67,7 +67,12 @@ func TestRunNewValidationAndScaffolding(t *testing.T) {
 		t.Fatalf("expected error when directory already exists")
 	}
 
-	// Generating without --pulse-dir pins the released version with no replace directive.
+	// Generating without --pulse-dir pins the published defaultModuleVersion with no replace directive,
+	// even if CLI version is bumped to an unreleased development version.
+	origVersion := version
+	version = "0.99.0-dev"
+	t.Cleanup(func() { version = origVersion })
+
 	if err := runNew([]string{"released-app"}); err != nil {
 		t.Fatalf("runNew(released-app) failed: %v", err)
 	}
@@ -76,9 +81,24 @@ func TestRunNewValidationAndScaffolding(t *testing.T) {
 		t.Fatal(err)
 	}
 	relMod := string(relModBytes)
-	wantReq := "require github.com/MegacoderKim/pulse v" + version
+	wantReq := "require github.com/MegacoderKim/pulse " + defaultModuleVersion
 	if !strings.Contains(relMod, wantReq) || strings.Contains(relMod, "replace ") {
 		t.Fatalf("expected released go.mod with %q and no replace, got:\n%s", wantReq, relMod)
+	}
+
+	// Explicit --pulse-version override supports untagged release-candidate testing.
+	if err := runNew([]string{"candidate-app", "--pulse-version", "v0.99.0-rc.1"}); err != nil {
+		t.Fatalf("runNew(candidate-app) failed: %v", err)
+	}
+	candModBytes, err := os.ReadFile(filepath.Join(tmp, "candidate-app/go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(candModBytes), "require github.com/MegacoderKim/pulse v0.99.0-rc.1") {
+		t.Fatalf("unexpected candidate go.mod:\n%s", string(candModBytes))
+	}
+	if err := runNew([]string{"badver-app", "--pulse-version", "0.5.0"}); err == nil {
+		t.Fatalf("expected error for --pulse-version missing leading 'v'")
 	}
 }
 

@@ -22,13 +22,14 @@ pulse dev --addr :8080
 Full syntax:
 
 ```bash
-pulse new <app-name> [--module <go-module-path>] [--pulse-dir <local-pulse-repo>]
+pulse new <app-name> [--module <go-module-path>] [--pulse-dir <local-pulse-repo>] [--pulse-version <vX.Y.Z>]
 ```
 
 | Flag | Description |
 |---|---|
 | `--module` | Custom Go module path (defaults to `<app-name>`) |
 | `--pulse-dir` | Adds a local `replace` directive in `go.mod` pointing to a local checkout of Pulse |
+| `--pulse-version` | Overrides the Pulse module version written to `go.mod` (defaults to the latest published release) |
 
 Flags may be passed either before or after `<app-name>`.
 

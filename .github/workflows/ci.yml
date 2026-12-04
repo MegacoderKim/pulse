@@ -43,11 +43,13 @@ jobs:
           go build ./examples/charts-studio
           GOOS=darwin GOARCH=arm64 go build ./cmd/pulse ./examples/population ./examples/charts-studio
 
-      - name: Smoke-Test pulse new Outside Repo (Released Module)
+      - name: Smoke-Test pulse new Outside Repo (Released & Untagged Candidate)
         run: |
           set -euo pipefail
           TMP_DIR="$(mktemp -d)"
           trap 'rm -rf "$TMP_DIR"' EXIT
+
+          # 1. Verify released module flow without --pulse-dir.
           go build -o "$TMP_DIR/pulse" ./cmd/pulse
           (
             DEV_PID=""
@@ -61,12 +63,45 @@ jobs:
             for i in $(seq 1 40); do
               STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18089/healthz || true)
               if [ "$STATUS" = "200" ]; then
-                echo "smoke-app /healthz returned HTTP 200"
+                echo "smoke-app (released) /healthz returned HTTP 200"
                 exit 0
               fi
               sleep 0.5
             done
-            echo "smoke-app failed to return HTTP 200 on /healthz"
+            echo "smoke-app (released) failed to return HTTP 200 on /healthz"
+            exit 1
+          )
+
+          # 2. Verify an untagged candidate version bump via a temporary file:// Go module proxy.
+          CANDIDATE_VER="v0.99.0-rc.1"
+          PROXY_DIR="$TMP_DIR/goproxy"
+          MOD_DIR="$PROXY_DIR/github.com/!megacoder!kim/pulse/@v"
+          mkdir -p "$MOD_DIR"
+          cp go.mod "$MOD_DIR/${CANDIDATE_VER}.mod"
+          printf '{"Version":"%s","Time":"2026-12-04T00:00:00Z"}\n' "$CANDIDATE_VER" > "$MOD_DIR/${CANDIDATE_VER}.info"
+          printf '%s\n' "$CANDIDATE_VER" > "$MOD_DIR/list"
+          git archive --format=zip --prefix="github.com/MegacoderKim/pulse@${CANDIDATE_VER}/" HEAD > "$MOD_DIR/${CANDIDATE_VER}.zip"
+
+          go build -ldflags="-X main.version=${CANDIDATE_VER#v} -X main.defaultModuleVersion=${CANDIDATE_VER}" \
+            -o "$TMP_DIR/pulse-candidate" ./cmd/pulse
+          (
+            DEV_PID=""
+            trap 'if [ -n "$DEV_PID" ]; then kill -TERM "$DEV_PID" 2>/dev/null || true; wait "$DEV_PID" 2>/dev/null || true; fi' EXIT
+            cd "$TMP_DIR"
+            ./pulse-candidate new candidate-app
+            cd candidate-app
+            GOPROXY="file://${PROXY_DIR}" GOSUMDB=off go mod tidy
+            GOPROXY="file://${PROXY_DIR}" GOSUMDB=off ../pulse-candidate dev --addr 127.0.0.1:18090 &
+            DEV_PID=$!
+            for i in $(seq 1 40); do
+              STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18090/healthz || true)
+              if [ "$STATUS" = "200" ]; then
+                echo "candidate-app (${CANDIDATE_VER}) /healthz returned HTTP 200"
+                exit 0
+              fi
+              sleep 0.5
+            done
+            echo "candidate-app (${CANDIDATE_VER}) failed to return HTTP 200 on /healthz"
             exit 1
           )
 

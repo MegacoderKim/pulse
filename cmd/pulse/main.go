@@ -10,7 +10,14 @@ import (
 	"os"
 )
 
-const version = "0.4.0"
+// version and defaultModuleVersion can be overridden at release build time via
+// -ldflags "-X main.version=... -X main.defaultModuleVersion=...". Keeping
+// defaultModuleVersion pinned to the latest published module tag ensures
+// development version bumps don't break `pulse new` before a new tag is published.
+var (
+	version              = "0.4.0"
+	defaultModuleVersion = "v0.4.0"
+)
 
 func main() {
 	if len(os.Args) < 2 {
