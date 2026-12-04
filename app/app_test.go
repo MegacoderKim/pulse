@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/reactive"
 	"github.com/MegacoderKim/pulse/render"
+	"github.com/MegacoderKim/pulse/telemetry"
 )
 
 var (
@@ -479,5 +481,108 @@ func TestActionPanicReleasesSessionLockAndRecovers(t *testing.T) {
 	handler.ServeHTTP(updRec, updReq)
 	if updRec.Code != http.StatusOK || !strings.Contains(updRec.Body.String(), "Score=40.0") {
 		t.Fatalf("subsequent input update after panic failed: %d %s", updRec.Code, updRec.Body.String())
+	}
+}
+
+type countingObserver struct {
+	*telemetry.Collector
+	mu      sync.Mutex
+	records []int
+}
+
+func (c *countingObserver) RecordHTTPRequest(method, path string, status int, d time.Duration) {
+	c.mu.Lock()
+	c.records = append(c.records, status)
+	c.mu.Unlock()
+	c.Collector.RecordHTTPRequest(method, path, status, d)
+}
+
+func TestHTTPMetricsRecordsAuthErrorsAndRecoveredPanicsOnce(t *testing.T) {
+	obs := &countingObserver{Collector: telemetry.NewCollector(nil)}
+	a := app.New(app.Config{
+		Name:      "MetricsTest",
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Telemetry: obs,
+		Authenticator: func(r *http.Request) (*app.Principal, error) {
+			if r.Header.Get("X-Fail-Auth") == "1" {
+				return nil, errors.New("invalid credentials")
+			}
+			return &app.Principal{ID: "u1", Name: "User"}, nil
+		},
+	})
+	defer a.Close()
+
+	a.Handle("GET", "/ok", "Healthy endpoint", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	a.Handle("GET", "/panic-before", "Panics before writing response", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic("boom before header")
+	}))
+	a.Handle("GET", "/panic-after", "Panics after writing response", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte("started"))
+		panic("boom after header")
+	}))
+
+	h := a.Handler()
+
+	// 1. Authenticator error -> HTTP 401 counted exactly once.
+	authReq := httptest.NewRequest(http.MethodGet, "/ok", nil)
+	authReq.Header.Set("X-Fail-Auth", "1")
+	authRec := httptest.NewRecorder()
+	h.ServeHTTP(authRec, authReq)
+	if authRec.Code != http.StatusUnauthorized {
+		t.Fatalf("auth error status = %d, want 401", authRec.Code)
+	}
+
+	// 2. Recovered pre-response panic -> HTTP 500 counted exactly once.
+	panicRec := httptest.NewRecorder()
+	h.ServeHTTP(panicRec, httptest.NewRequest(http.MethodGet, "/panic-before", nil))
+	if panicRec.Code != http.StatusInternalServerError {
+		t.Fatalf("pre-response panic status = %d, want 500", panicRec.Code)
+	}
+
+	// 3. Normal 200 request -> counted once.
+	okRec := httptest.NewRecorder()
+	h.ServeHTTP(okRec, httptest.NewRequest(http.MethodGet, "/ok", nil))
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("ok status = %d, want 200", okRec.Code)
+	}
+
+	// 4. Recovered post-response panic -> preserves committed 202 status and counts once.
+	afterRec := httptest.NewRecorder()
+	h.ServeHTTP(afterRec, httptest.NewRequest(http.MethodGet, "/panic-after", nil))
+	if afterRec.Code != http.StatusAccepted {
+		t.Fatalf("post-response panic status = %d, want 202", afterRec.Code)
+	}
+
+	// Verify exact per-request recording (4 requests -> 4 records).
+	wantRecords := []int{http.StatusUnauthorized, http.StatusInternalServerError, http.StatusOK, http.StatusAccepted}
+	obs.mu.Lock()
+	gotRecords := append([]int(nil), obs.records...)
+	obs.mu.Unlock()
+	if len(gotRecords) != len(wantRecords) {
+		t.Fatalf("recorded %d requests (%v), want %d (%v)", len(gotRecords), gotRecords, len(wantRecords), wantRecords)
+	}
+	for i := range wantRecords {
+		if gotRecords[i] != wantRecords[i] {
+			t.Fatalf("record[%d] = %d, want %d (all=%v)", i, gotRecords[i], wantRecords[i], gotRecords)
+		}
+	}
+
+	// Also verify Prometheus /metrics exposition exposes each status counter at 1.
+	mRec := httptest.NewRecorder()
+	obs.MetricsHandler().ServeHTTP(mRec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := mRec.Body.String()
+	for _, wantLine := range []string{
+		`pulse_http_requests_total{method="GET",status="401"} 1`,
+		`pulse_http_requests_total{method="GET",status="500"} 1`,
+		`pulse_http_requests_total{method="GET",status="200"} 1`,
+		`pulse_http_requests_total{method="GET",status="202"} 1`,
+	} {
+		if !strings.Contains(body, wantLine) {
+			t.Fatalf("metrics missing %q:\n%s", wantLine, body)
+		}
 	}
 }
