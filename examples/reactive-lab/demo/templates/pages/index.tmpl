@@ -1,0 +1,78 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Reactive Kernel Lab</h1>
+  <p class="is-size-7 has-text-grey">Interactive proof of Pulse's glitch-free diamond DAG, atomic <code>reactive.Batch</code>, <code>NewSignalWithEqual</code> deduplication, and <code>reactive.Effect</code> execution.</p>
+</div>
+
+<div class="columns">
+  <div class="column is-4">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Diamond Signals</span>
+        <span class="pulse-pill">Glitch-Free</span>
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Base Signal</label>
+          <span class="pulse-control-value">{{.Inputs.base}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="base" min="1" max="100" value="{{.Inputs.base}}"
+          hx-post="{{.BasePath}}/_pulse/input/base" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Left Factor (base × factor)</label>
+          <span class="pulse-control-value">{{.Inputs.factor}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="factor" min="1" max="10" value="{{.Inputs.factor}}"
+          hx-post="{{.BasePath}}/_pulse/input/factor" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Right Offset (base + offset)</label>
+          <span class="pulse-control-value">{{.Inputs.offset}}</span>
+        </div>
+        <input class="pulse-range" type="range" name="offset" min="0" max="50" value="{{.Inputs.offset}}"
+          hx-post="{{.BasePath}}/_pulse/input/offset" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <button type="button" class="button is-small is-primary is-fullwidth"
+        hx-post="{{.BasePath}}/_pulse/action/batch_spike" hx-swap="none">
+        ⚡ Atomic Batch: Mutate All 3 Signals
+      </button>
+    </div>
+
+    <div class="pulse-card">
+      <div class="pulse-card-header">
+        <span class="pulse-card-title">Custom Equality (5°C Bucket)</span>
+        <span class="pulse-pill pulse-pill-muted">NewSignalWithEqual</span>
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label">Sensor Reading (°C)</label>
+          <span class="pulse-control-value">{{.Inputs.raw_temp}}°C</span>
+        </div>
+        <input class="pulse-range" type="range" name="raw_temp" min="0" max="100" value="{{.Inputs.raw_temp}}"
+          hx-post="{{.BasePath}}/_pulse/input/raw_temp" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <button type="button" class="button is-small is-info is-light is-fullwidth"
+        hx-post="{{.BasePath}}/_pulse/action/nudge_temp" hx-swap="none">
+        +1°C Nudge (Watch Skips)
+      </button>
+    </div>
+  </div>
+
+  <div class="column is-8">
+    <div id="diamond_card" class="mb-4">{{template "diamond_card" .Outputs.diamond_card}}</div>
+    <div class="columns">
+      <div class="column is-6">
+        <div id="quantized_card">{{template "quantized_card" .Outputs.quantized_card}}</div>
+      </div>
+      <div class="column is-6">
+        <div id="effect_log">{{template "effect_log" .Outputs.effect_log}}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="live_dag" class="mt-4">{{template "live_dag" .Outputs.live_dag}}</div>
+{{end}}

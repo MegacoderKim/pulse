@@ -1,0 +1,82 @@
+{{define "diamond_card"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Diamond Evaluation (base → left &amp; right → diamond_total)</span>
+    <span class="pulse-pill">Epoch #{{.Epoch}} · {{.DiamondEvals}} evals · 0 glitches</span>
+  </div>
+  <div class="pulse-kpi-grid">
+    <div class="pulse-kpi">
+      <div class="pulse-kpi-label">Left (base × factor)</div>
+      <div class="pulse-kpi-value">{{.Left}}</div>
+      <div class="pulse-kpi-sub">{{.Base}} × {{.Factor}}</div>
+    </div>
+    <div class="pulse-kpi">
+      <div class="pulse-kpi-label">Right (base + offset)</div>
+      <div class="pulse-kpi-value">{{.Right}}</div>
+      <div class="pulse-kpi-sub">{{.Base}} + {{.Offset}}</div>
+    </div>
+    <div class="pulse-kpi">
+      <div class="pulse-kpi-label">Diamond Total</div>
+      <div class="pulse-kpi-value pulse-kpi-accent">{{.Total}}</div>
+      <div class="pulse-kpi-sub">{{.Left}} + {{.Right}} (atomic)</div>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{define "quantized_card"}}
+<div class="pulse-card" style="height:100%;">
+  <div class="pulse-card-title mb-3">NewSignalWithEqual Savings</div>
+  <p class="is-size-4 has-text-weight-bold mb-1">{{.Band}}</p>
+  <p class="is-size-7 has-text-grey mb-3">Raw sensor: <strong>{{.RawTemp}}°C</strong></p>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table">
+    <tbody>
+      <tr><td>Raw writes seen</td><td class="has-text-right">{{.Checks}}</td></tr>
+      <tr><td>Downstream recomputes</td><td class="has-text-right">{{.Evals}}</td></tr>
+      <tr><td>Redundant evals skipped</td><td class="has-text-right has-text-weight-bold" style="color:var(--pulse-teal);">{{.Skipped}}</td></tr>
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{define "effect_log"}}
+<div class="pulse-card" style="height:100%;">
+  <div class="pulse-card-title mb-3">reactive.Effect Trace</div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table">
+    <thead><tr><th>Run</th><th>Epoch</th><th>Total</th><th>Detail</th></tr></thead>
+    <tbody>
+      {{range .Entries}}
+      <tr><td>#{{.Run}}</td><td>{{.Epoch}}</td><td class="has-text-weight-semibold">{{.Total}}</td><td class="has-text-grey">{{.Note}}</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+
+{{define "live_dag"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">Live Graph Inspection ({{len .Snapshot.Nodes}} nodes · {{len .Snapshot.Edges}} edges)</span>
+    <span class="pulse-pill pulse-pill-muted">Epoch #{{.Snapshot.Epoch}}</span>
+  </div>
+  <div class="pulse-chart-wrap mb-3">{{.GraphSVG}}</div>
+  <details>
+    <summary class="is-size-7 has-text-grey" style="cursor:pointer;">Node eval counts &amp; Mermaid export</summary>
+    <div class="columns mt-2">
+      <div class="column is-7">
+        <table class="table is-narrow is-fullwidth is-size-7 pulse-table">
+          <thead><tr><th>Node ID</th><th>Kind</th><th class="has-text-right">Eval Count</th></tr></thead>
+          <tbody>
+            {{range .Snapshot.Nodes}}
+            <tr><td><code>{{.ID}}</code></td><td>{{.Kind}}</td><td class="has-text-right">{{.EvalCount}}</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      <div class="column is-5">
+        <pre class="pulse-graph-pre">{{.Mermaid}}</pre>
+      </div>
+    </div>
+  </details>
+</div>
+{{end}}

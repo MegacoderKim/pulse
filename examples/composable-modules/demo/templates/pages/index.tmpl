@@ -1,0 +1,87 @@
+{{define "content"}}
+<div class="mb-5">
+  <h1 class="title is-4 mb-1">Composable Namespaced Modules</h1>
+  <p class="is-size-7 has-text-grey">One reusable Go <code>RegionModule</code> mounted <strong>3×</strong> with <code>app.NewNamespace("us_east" | "eu_west" | "ap_tokyo")</code>. Notice in the trace pill that editing US East updates only <code>us_east__card</code> + <code>global_rollup</code> while skipping EU West and AP Tokyo!</p>
+</div>
+
+<div id="global_rollup" class="mb-5">{{template "global_rollup" .Outputs.global_rollup}}</div>
+
+<div class="columns">
+  <div class="column is-4">
+    <div class="pulse-card mb-3">
+      <div class="pulse-card-title mb-3">US East Controls (<code>us_east__*</code>)</div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">RPS</label><span class="pulse-control-value">{{.Inputs.us_east__rps}}</span></div>
+        <input class="pulse-range" type="range" name="us_east__rps" min="100" max="20000" step="100" value="{{.Inputs.us_east__rps}}"
+          hx-post="{{.BasePath}}/_pulse/input/us_east__rps" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">Error Rate %</label><span class="pulse-control-value">{{printf "%.1f" .Inputs.us_east__err_pct}}%</span></div>
+        <input class="pulse-range" type="range" name="us_east__err_pct" min="0" max="15" step="0.1" value="{{.Inputs.us_east__err_pct}}"
+          hx-post="{{.BasePath}}/_pulse/input/us_east__err_pct" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="select is-small is-fullwidth">
+        <select name="us_east__tier" hx-post="{{.BasePath}}/_pulse/input/us_east__tier" hx-trigger="change" hx-swap="none">
+          <option value="economy" {{if eq .Inputs.us_east__tier "economy"}}selected{{end}}>Economy</option>
+          <option value="standard" {{if eq .Inputs.us_east__tier "standard"}}selected{{end}}>Standard</option>
+          <option value="dedicated" {{if eq .Inputs.us_east__tier "dedicated"}}selected{{end}}>Dedicated</option>
+        </select>
+      </div>
+    </div>
+    <div id="us_east__card">{{template "region_card" .Outputs.us_east__card}}</div>
+  </div>
+
+  <div class="column is-4">
+    <div class="pulse-card mb-3">
+      <div class="pulse-card-title mb-3">EU West Controls (<code>eu_west__*</code>)</div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">RPS</label><span class="pulse-control-value">{{.Inputs.eu_west__rps}}</span></div>
+        <input class="pulse-range" type="range" name="eu_west__rps" min="100" max="20000" step="100" value="{{.Inputs.eu_west__rps}}"
+          hx-post="{{.BasePath}}/_pulse/input/eu_west__rps" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">Error Rate %</label><span class="pulse-control-value">{{printf "%.1f" .Inputs.eu_west__err_pct}}%</span></div>
+        <input class="pulse-range" type="range" name="eu_west__err_pct" min="0" max="15" step="0.1" value="{{.Inputs.eu_west__err_pct}}"
+          hx-post="{{.BasePath}}/_pulse/input/eu_west__err_pct" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="select is-small is-fullwidth">
+        <select name="eu_west__tier" hx-post="{{.BasePath}}/_pulse/input/eu_west__tier" hx-trigger="change" hx-swap="none">
+          <option value="economy" {{if eq .Inputs.eu_west__tier "economy"}}selected{{end}}>Economy</option>
+          <option value="standard" {{if eq .Inputs.eu_west__tier "standard"}}selected{{end}}>Standard</option>
+          <option value="dedicated" {{if eq .Inputs.eu_west__tier "dedicated"}}selected{{end}}>Dedicated</option>
+        </select>
+      </div>
+    </div>
+    <div id="eu_west__card">{{template "region_card" .Outputs.eu_west__card}}</div>
+  </div>
+
+  <div class="column is-4">
+    <div class="pulse-card mb-3">
+      <div class="pulse-card-title mb-3">AP Tokyo Controls (<code>ap_tokyo__*</code>)</div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">RPS</label><span class="pulse-control-value">{{.Inputs.ap_tokyo__rps}}</span></div>
+        <input class="pulse-range" type="range" name="ap_tokyo__rps" min="100" max="20000" step="100" value="{{.Inputs.ap_tokyo__rps}}"
+          hx-post="{{.BasePath}}/_pulse/input/ap_tokyo__rps" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="pulse-control-group">
+        <div class="pulse-control-header"><label class="pulse-control-label">Error Rate %</label><span class="pulse-control-value">{{printf "%.1f" .Inputs.ap_tokyo__err_pct}}%</span></div>
+        <input class="pulse-range" type="range" name="ap_tokyo__err_pct" min="0" max="15" step="0.1" value="{{.Inputs.ap_tokyo__err_pct}}"
+          hx-post="{{.BasePath}}/_pulse/input/ap_tokyo__err_pct" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+      <div class="select is-small is-fullwidth">
+        <select name="ap_tokyo__tier" hx-post="{{.BasePath}}/_pulse/input/ap_tokyo__tier" hx-trigger="change" hx-swap="none">
+          <option value="economy" {{if eq .Inputs.ap_tokyo__tier "economy"}}selected{{end}}>Economy</option>
+          <option value="standard" {{if eq .Inputs.ap_tokyo__tier "standard"}}selected{{end}}>Standard</option>
+          <option value="dedicated" {{if eq .Inputs.ap_tokyo__tier "dedicated"}}selected{{end}}>Dedicated</option>
+        </select>
+      </div>
+    </div>
+    <div id="ap_tokyo__card">{{template "region_card" .Outputs.ap_tokyo__card}}</div>
+  </div>
+</div>
+
+<details class="pulse-card mt-5">
+  <summary class="pulse-card-title" style="cursor:pointer;">Namespaced Reactive Graph ({{len .Graph.Nodes}} nodes · {{len .Graph.Edges}} edges)</summary>
+  <div class="pulse-chart-wrap mt-3">{{.GraphSVG}}</div>
+</details>
+{{end}}

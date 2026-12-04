@@ -1,0 +1,42 @@
+{{define "global_rollup"}}
+<div class="pulse-kpi-grid">
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Mounted Modules</div>
+    <div class="pulse-kpi-value">{{.ModuleCount}}</div>
+    <div class="pulse-kpi-sub">1 Go struct · 3 namespaces</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Global Traffic</div>
+    <div class="pulse-kpi-value pulse-kpi-accent">{{.TotalRPS}} rps</div>
+    <div class="pulse-kpi-sub">Across all regions</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Fleet Replicas</div>
+    <div class="pulse-kpi-value">{{.TotalReplicas}}</div>
+    <div class="pulse-kpi-sub">${{printf "%.0f" .TotalCost}}/mo est.</div>
+  </div>
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">Degraded Regions</div>
+    <div class="pulse-kpi-value {{if gt .Degraded 0}}pulse-kpi-danger{{else}}pulse-kpi-positive{{end}}">{{.Degraded}}</div>
+    <div class="pulse-kpi-sub">Threshold: err ≥ 1.5%</div>
+  </div>
+</div>
+{{end}}
+
+{{define "region_card"}}
+<div class="pulse-card">
+  <div class="pulse-card-header">
+    <span class="pulse-card-title">{{.Label}}</span>
+    {{if .Healthy}}<span class="tag is-success is-light">Healthy</span>{{else}}<span class="tag is-danger is-light">Degraded</span>{{end}}
+  </div>
+  <table class="table is-narrow is-fullwidth is-size-7 pulse-table mb-0">
+    <tbody>
+      <tr><td>Traffic</td><td class="has-text-right has-text-weight-semibold">{{.RPS}} rps</td></tr>
+      <tr><td>Error Rate</td><td class="has-text-right">{{printf "%.1f" .ErrorPct}}%</td></tr>
+      <tr><td>Tier</td><td class="has-text-right"><code>{{.Tier}}</code></td></tr>
+      <tr><td>Replicas</td><td class="has-text-right has-text-weight-semibold">{{.Replicas}} nodes</td></tr>
+      <tr><td>Est. Cost</td><td class="has-text-right">${{printf "%.0f" .MonthlyCost}}/mo</td></tr>
+    </tbody>
+  </table>
+</div>
+{{end}}

@@ -1,0 +1,46 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.AppName}} — Pulse</title>
+  <link rel="stylesheet" href="{{.BasePath}}/_pulse/assets/bulma.min.css">
+  <link rel="stylesheet" href="{{.BasePath}}/_pulse/assets/pulse.css">
+  <script src="{{.BasePath}}/_pulse/assets/pulse.js"></script>
+  <script src="{{.BasePath}}/_pulse/assets/htmx.min.js" defer></script>
+</head>
+<body>
+  <nav class="navbar pulse-navbar">
+    <div class="container is-max-desktop">
+      <div class="navbar-brand">
+        {{if .BasePath}}<a class="navbar-item is-size-7 has-text-weight-semibold" href="/">← All Examples</a>{{end}}
+        <a class="navbar-item" href="{{if .BasePath}}{{.BasePath}}/{{else}}/{{end}}">
+          <span class="pulse-brand-badge"><span class="pulse-brand-dot"></span><span>{{.AppName}}</span></span>
+        </a>
+      </div>
+      <div class="navbar-menu is-active">
+        <div class="navbar-end">
+          <div class="navbar-item"><span id="pulse-trace-pill" class="pulse-pill pulse-pill-muted">Epoch {{.Graph.Epoch}}</span></div>
+          <div class="navbar-item"><button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button></div>
+          <div class="navbar-item"><a class="button is-small is-light" href="{{.BasePath}}/_pulse/manifest" target="_blank">Manifest</a></div>
+          <div class="navbar-item"><button type="button" class="button is-small is-light" hx-post="{{.BasePath}}/_pulse/reset" hx-swap="none">Reset</button></div>
+        </div>
+      </div>
+    </div>
+  </nav>
+  <main class="section py-5">
+    <div class="container is-max-desktop">
+      {{template "content" .}}
+    </div>
+  </main>
+  <script nonce="{{.CSPNonce}}">
+    document.body.addEventListener("pulse:updated", function(evt) {
+      var t = evt.detail;
+      var pill = document.getElementById("pulse-trace-pill");
+      if (!pill || !t) return;
+      pill.textContent = "Epoch #" + t.epoch + " · " + (t.duration_us / 1000).toFixed(2) + "ms";
+      pill.classList.remove("pulse-pill-muted");
+    });
+  </script>
+</body>
+</html>{{end}}

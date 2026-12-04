@@ -1,0 +1,53 @@
+{{define "content"}}
+<div class="mb-4">
+  <h1 class="title is-4 mb-1">Layouts, Components &amp; Theming Gallery</h1>
+  <p class="is-size-7 has-text-grey">Switch layout architecture, accent color tokens, active tabs, and card density live — powered by server-rendered templates and custom <code>render.TemplateRenderer</code> <code>Funcs</code>.</p>
+</div>
+
+<div class="pulse-card mb-4">
+  <div class="columns is-vcentered">
+    <div class="column is-3">
+      <label class="pulse-control-label">Shell Layout</label>
+      <div class="select is-small is-fullwidth mt-1">
+        <select name="layout" hx-post="{{.BasePath}}/_pulse/input/layout" hx-trigger="change" hx-swap="none">
+          <option value="sidebar" {{if eq .Inputs.layout "sidebar"}}selected{{end}}>Sidebar + Main</option>
+          <option value="topnav" {{if eq .Inputs.layout "topnav"}}selected{{end}}>Top Navigation Tabs</option>
+          <option value="split" {{if eq .Inputs.layout "split"}}selected{{end}}>50/50 Split Pane</option>
+        </select>
+      </div>
+    </div>
+    <div class="column is-3">
+      <label class="pulse-control-label">Accent Palette</label>
+      <div class="select is-small is-fullwidth mt-1">
+        <select name="palette" hx-post="{{.BasePath}}/_pulse/input/palette" hx-trigger="change" hx-swap="none">
+          <option value="indigo" {{if eq .Inputs.palette "indigo"}}selected{{end}}>Indigo</option>
+          <option value="emerald" {{if eq .Inputs.palette "emerald"}}selected{{end}}>Emerald</option>
+          <option value="amber" {{if eq .Inputs.palette "amber"}}selected{{end}}>Amber</option>
+          <option value="rose" {{if eq .Inputs.palette "rose"}}selected{{end}}>Rose</option>
+        </select>
+      </div>
+    </div>
+    <div class="column is-3">
+      <label class="pulse-control-label">Active Tab</label>
+      <div class="select is-small is-fullwidth mt-1">
+        <select name="tab" hx-post="{{.BasePath}}/_pulse/input/tab" hx-trigger="change" hx-swap="none">
+          <option value="overview" {{if eq .Inputs.tab "overview"}}selected{{end}}>Overview KPIs</option>
+          <option value="sla" {{if eq .Inputs.tab "sla"}}selected{{end}}>Service Health</option>
+          <option value="components" {{if eq .Inputs.tab "components"}}selected{{end}}>Accordions &amp; Tokens</option>
+        </select>
+      </div>
+    </div>
+    <div class="column is-3">
+      <label class="pulse-control-label">Density</label>
+      <div class="select is-small is-fullwidth mt-1">
+        <select name="density" hx-post="{{.BasePath}}/_pulse/input/density" hx-trigger="change" hx-swap="none">
+          <option value="comfortable" {{if eq .Inputs.density "comfortable"}}selected{{end}}>Comfortable</option>
+          <option value="compact" {{if eq .Inputs.density "compact"}}selected{{end}}>Compact</option>
+        </select>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="workspace_shell">{{template "workspace_shell" .Outputs.workspace_shell}}</div>
+{{end}}
