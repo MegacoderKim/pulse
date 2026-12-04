@@ -1,19 +1,23 @@
 # ⚡ Pulse
 
-**Go-native reactive web apps with server-rendered HTML, HTMX, and Bulma — compiled into a single zero-dependency binary.**
+**Build live, reactive web apps and internal tools entirely in Go — one static binary, zero JavaScript build pipeline, and zero third-party Go dependencies.**
 
-Pulse adapts the reactive application model pioneered by [Shiny](https://shiny.posit.co/py/)—declare typed inputs, derive memoized computed values, and re-render only invalidated outputs—to idiomatic Go and standard HTTP.
+Declare typed inputs, compose memoized derived models, and bind server-rendered HTML outputs in idiomatic Go. When a user interacts with your UI, Pulse recalculates only the invalidated dependency subgraph in microseconds and streams surgical HTML fragment updates over standard HTTP via HTMX `hx-swap-oob`.
 
-## Why Pulse?
+---
 
-- **Zero external Go dependencies** — built entirely on the Go 1.25+ standard library (`net/http`, `html/template`, `embed.FS`, `log/slog`, `http.CrossOriginProtection`).
-- **Explicit, race-free reactivity (`reactive/`)** — goroutine-safe `*reactive.ReadCtx` dependency tracking, glitch-free diamond memoization (`2.6 µs/op`), cycle detection, cancellation, atomic `Batch` transactions, and non-blocking `Task[T]` jobs.
-- **Reactive Graph → HTMX OOB bridge (`app/`)** — inputs post to `/_pulse/input/{name}`; Pulse computes shared intermediates once and streams **only invalidated output regions** back in one HTTP response via `hx-swap-oob`.
-- **Single-binary offline deployment (`assets/`)** — HTMX 2.0.4, Bulma 1.0.2, and the Pulse CSS theme embed directly into your Go executable.
-- **Legible to developers and AI agents** — every Pulse app automatically derives a typed `AppManifest` and Mermaid dependency DAG (`GET /_pulse/manifest` and `pulse inspect`).
-- **Browserless unit testing (`app.NewTestSession`)** — test full reactive updates and rendered HTML fragments in milliseconds without launching a server or browser.
+## Why Teams Choose Pulse
 
-## Minimal Mental Model
+- **One binary, zero external Go deps** — Built 100% on the Go 1.25+ standard library (`net/http`, `html/template`, `embed.FS`, `log/slog`, `http.CrossOriginProtection`). HTMX 2.0.4, Bulma 1.0.2, and the Light/Dark theme embed right into your ~20 MB executable.
+- **Microsecond, race-free reactivity (`reactive/`)** — Goroutine-safe `*reactive.ReadCtx` dependency tracking, glitch-free diamond memoization (`~2.6 µs/op`), cycle detection, atomic `Batch` updates, and cancellable `Task[T]` background jobs.
+- **Surgical HTMX OOB updates (`app/`)** — Controls post to `/_pulse/input/{name}` and `/_pulse/action/{name}`; Pulse evaluates shared models once and streams only changed HTML regions back in a single response.
+- **Production-hardened defaults (`security/`)** — Nonce-based CSP, CSRF protection, token-bucket rate limiting, bounded LRU/TTL session runtimes, request body limits (`413`), RBAC action guards, and Prometheus `/metrics`.
+- **Zero-JS interactive SVG charts (`charts/`)** — Six dark-mode-aware server-rendered SVG visualizations (Candlestick + SMA + Volume, Forecast Fan, 7×24 Heatmap, OLS Bubble Scatter, Waterfall, and Donut) with zero charting JS libraries.
+- **Built for developers and AI agents (`agent/` + `pulse mcp`)** — Every app auto-generates a typed `AppManifest`, server-rendered SVG & Mermaid dependency graphs, millisecond browserless tests (`app.NewTestSession`), and a built-in stdio MCP server.
+
+---
+
+## How Pulse Works
 
 ```mermaid
 flowchart LR
@@ -24,9 +28,12 @@ flowchart LR
   Computed --> OutC["Output: milestone_table - hx-swap-oob"]
 ```
 
+---
+
 ## Next Steps
 
+- [Why Pulse?](getting-started/why-pulse.md) — how Pulse replaces split SPA + API complexity with single-binary reactive Go.
 - [Quick Start](getting-started/quickstart.md) — run the flagship dashboard or scaffold your own app in under 5 minutes.
-- [Architecture & ADR-001](architecture/overview.md) — understand the Onion/Hexagonal boundaries and core design decisions.
-- [Reactive Kernel](guide/reactive-kernel.md) — deep dive into `Graph`, `ReadCtx`, `Signal[T]`, `Computed[T]`, `Effect`, `Batch`, and `Task[T]`.
-- [Pulse vs. Shiny](getting-started/pulse-vs-shiny.md) — when to pick Pulse and when Shiny is the better fit.
+- [Internal Tools & Capabilities](getting-started/building-internal-tools.md) — RBAC actions, SSE background tasks, namespaced modules, and durable sessions.
+- [Examples Gallery](examples/gallery.md) — launch all 6 runnable apps locally with one command.
+- [Architecture & ADR-001](architecture/overview.md) — explore the hexagonal boundaries and reactive kernel design.

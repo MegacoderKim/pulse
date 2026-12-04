@@ -1,6 +1,6 @@
 site_name: Pulse
 site_url: https://megacoderkim.github.io/pulse/
-site_description: Go-native reactive web apps with server-rendered HTML, HTMX, and Bulma.
+site_description: Build live, reactive web apps and internal tools entirely in Go — one static binary, zero JavaScript build pipeline, and zero third-party Go dependencies.
 site_author: Harrison Kimani
 repo_name: MegacoderKim/pulse
 repo_url: https://github.com/MegacoderKim/pulse
@@ -62,9 +62,9 @@ extra_javascript:
 nav:
   - Home: index.md
   - Getting Started:
+      - Why Pulse?: getting-started/why-pulse.md
       - Quick Start: getting-started/quickstart.md
-      - Pulse vs. Shiny: getting-started/pulse-vs-shiny.md
-      - Pulse & Anvil: getting-started/pulse-vs-anvil.md
+      - Internal Tools & Capabilities: getting-started/building-internal-tools.md
   - Core Concepts:
       - Architecture & ADR-001: architecture/overview.md
       - Reactive Kernel: guide/reactive-kernel.md
