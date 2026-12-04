@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -302,4 +303,177 @@ func TestOverlappingUpdatesAcrossTwoWarmReplicasFollowConcurrencyPolicy(t *testi
 	if !strings.Contains(finalA, "SEATS=60") && !strings.Contains(finalA, "SEATS=95") {
 		t.Fatalf("unexpected converged value: %s", finalA)
 	}
+}
+
+type failingCASStore struct {
+	session.CASStore
+	failSaveIfVersion func(expectedVersion uint64, snap *session.Snapshot) error
+	uncondSaves       atomic.Int64
+	saveIfCalls       atomic.Int64
+}
+
+func (f *failingCASStore) Save(ctx context.Context, snap *session.Snapshot) error {
+	f.uncondSaves.Add(1)
+	return f.CASStore.Save(ctx, snap)
+}
+
+func (f *failingCASStore) SaveIfVersion(ctx context.Context, expectedVersion uint64, snap *session.Snapshot) error {
+	f.saveIfCalls.Add(1)
+	if f.failSaveIfVersion != nil {
+		if err := f.failSaveIfVersion(expectedVersion, snap); err != nil {
+			return err
+		}
+	}
+	return f.CASStore.SaveIfVersion(ctx, expectedVersion, snap)
+}
+
+type failingPlainStore struct {
+	inner    session.Store
+	failSave atomic.Bool
+}
+
+func (f *failingPlainStore) Load(ctx context.Context, id string) (*session.Snapshot, error) {
+	return f.inner.Load(ctx, id)
+}
+func (f *failingPlainStore) Save(ctx context.Context, snap *session.Snapshot) error {
+	if f.failSave.Load() {
+		return errors.New("plain store write failed")
+	}
+	return f.inner.Save(ctx, snap)
+}
+func (f *failingPlainStore) Delete(ctx context.Context, id string) error {
+	return f.inner.Delete(ctx, id)
+}
+func (f *failingPlainStore) Close() error { return f.inner.Close() }
+
+func TestInputPersistenceFailureAndExhaustedCASPreserveCommittedState(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+
+	readBody := func(h http.Handler, cookie *http.Cookie) string {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET / status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+
+	postSeats := func(h http.Handler, cookie *http.Cookie, val string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/_pulse/input/seats", strings.NewReader("seats="+val))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("cas_storage_error_surfaces_500_without_unconditional_fallback", func(t *testing.T) {
+		base := session.NewMemoryStore()
+		defer func() { _ = base.Close() }()
+		store := &failingCASStore{CASStore: base}
+
+		a := buildReplicaApp(t, store, secret)
+		h := a.Handler()
+
+		initRec := httptest.NewRecorder()
+		h.ServeHTTP(initRec, httptest.NewRequest(http.MethodGet, "/", nil))
+		cookie := initRec.Result().Cookies()[0]
+		savesBefore := store.uncondSaves.Load()
+
+		// Inject storage failure on SaveIfVersion.
+		store.failSaveIfVersion = func(uint64, *session.Snapshot) error {
+			return errors.New("storage backend unavailable")
+		}
+
+		rec := postSeats(h, cookie, "90")
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("expected HTTP 500 on storage error, got %d body=%s", rec.Code, rec.Body.String())
+		}
+		if got := store.uncondSaves.Load(); got != savesBefore {
+			t.Fatalf("unconditional Save fallback must not run on storage error (calls went %d -> %d)", savesBefore, got)
+		}
+
+		// Both the warm replica and a fresh replica must preserve the last committed snapshot (SEATS=25).
+		if body := readBody(h, cookie); !strings.Contains(body, "SEATS=25;TIER=pro;TOTAL=500") {
+			t.Fatalf("warm replica leaked uncommitted speculative state: %s", body)
+		}
+		fresh := buildReplicaApp(t, base, secret)
+		if body := readBody(fresh.Handler(), cookie); !strings.Contains(body, "SEATS=25;TIER=pro;TOTAL=500") {
+			t.Fatalf("fresh replica did not preserve committed state: %s", body)
+		}
+	})
+
+	t.Run("non_cas_storage_error_surfaces_500_and_restores_runtime", func(t *testing.T) {
+		base := session.NewMemoryStore()
+		defer func() { _ = base.Close() }()
+		store := &failingPlainStore{inner: base}
+
+		a := buildReplicaApp(t, store, secret)
+		h := a.Handler()
+
+		initRec := httptest.NewRecorder()
+		h.ServeHTTP(initRec, httptest.NewRequest(http.MethodGet, "/", nil))
+		cookie := initRec.Result().Cookies()[0]
+
+		store.failSave.Store(true)
+		rec := postSeats(h, cookie, "77")
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("expected HTTP 500 on plain Save error, got %d body=%s", rec.Code, rec.Body.String())
+		}
+		if body := readBody(h, cookie); !strings.Contains(body, "SEATS=25;TIER=pro;TOTAL=500") {
+			t.Fatalf("warm replica retained uncommitted value after plain Save failure: %s", body)
+		}
+		fresh := buildReplicaApp(t, base, secret)
+		if body := readBody(fresh.Handler(), cookie); !strings.Contains(body, "SEATS=25;TIER=pro;TOTAL=500") {
+			t.Fatalf("fresh replica unexpected state: %s", body)
+		}
+	})
+
+	t.Run("exhausted_cas_conflicts_surface_409_and_preserve_last_committed_snapshot", func(t *testing.T) {
+		base := session.NewMemoryStore()
+		defer func() { _ = base.Close() }()
+		store := &failingCASStore{CASStore: base}
+
+		replicaA := buildReplicaApp(t, store, secret)
+		replicaB := buildReplicaApp(t, base, secret)
+		hA, hB := replicaA.Handler(), replicaB.Handler()
+
+		initRec := httptest.NewRecorder()
+		hA.ServeHTTP(initRec, httptest.NewRequest(http.MethodGet, "/", nil))
+		cookie := initRec.Result().Cookies()[0]
+
+		// Replica B commits seats=80 legitimately.
+		if recB := postSeats(hB, cookie, "80"); recB.Code != http.StatusOK {
+			t.Fatalf("Replica B commit failed: %d %s", recB.Code, recB.Body.String())
+		}
+
+		// Force every CAS attempt from Replica A to conflict so all retries are exhausted.
+		savesBefore := store.uncondSaves.Load()
+		store.failSaveIfVersion = func(uint64, *session.Snapshot) error {
+			return session.ErrVersionConflict
+		}
+
+		recA := postSeats(hA, cookie, "120")
+		if recA.Code != http.StatusConflict {
+			t.Fatalf("expected HTTP 409 on exhausted CAS retries, got %d body=%s", recA.Code, recA.Body.String())
+		}
+		if got := store.uncondSaves.Load(); got != savesBefore {
+			t.Fatalf("exhausted CAS retries triggered unconditional Save fallback (%d -> %d)", savesBefore, got)
+		}
+		if store.saveIfCalls.Load() < 2 {
+			t.Fatalf("expected multiple CAS retry attempts before exhaustion, got %d", store.saveIfCalls.Load())
+		}
+
+		// Store, warm Replica A, and fresh Replica C must all preserve seats=80 (NOT 120 or stale 25).
+		if body := readBody(hA, cookie); !strings.Contains(body, "SEATS=80;TIER=pro;TOTAL=1600") {
+			t.Fatalf("warm Replica A did not sync to last committed snapshot (80): %s", body)
+		}
+		fresh := buildReplicaApp(t, base, secret)
+		if body := readBody(fresh.Handler(), cookie); !strings.Contains(body, "SEATS=80;TIER=pro;TOTAL=1600") {
+			t.Fatalf("fresh replica did not preserve last committed snapshot (80): %s", body)
+		}
+	})
 }
