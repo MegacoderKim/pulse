@@ -28,6 +28,9 @@ const (
 // ErrNotFound reports that the requested incident ID does not exist.
 var ErrNotFound = errors.New("incident store: incident not found")
 
+// ErrReadOnly reports that a connector supports reads only and rejects mutations.
+var ErrReadOnly = errors.New("incident store: read-only data source")
+
 // Incident represents one operational incident record.
 type Incident struct {
 	ID        string    `json:"id"`

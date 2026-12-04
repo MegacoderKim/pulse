@@ -7,7 +7,9 @@ import (
 	"context"
 	"flag"
 	"log/slog"
+	"net/http"
 	"os"
+	"time"
 
 	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/examples/incident-console/console"
@@ -24,10 +26,28 @@ func buildApp(devMode bool) (*app.App, error) {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8083", "HTTP listen address (loopback by default)")
+	httpAPI := flag.String("http-api", os.Getenv("PULSE_INCIDENT_API_URL"), "Optional read-only HTTP/JSON incident API base URL")
 	dev := flag.Bool("dev", os.Getenv("PULSE_DEV") == "1", "Enable dev mode")
 	flag.Parse()
 
-	a, err := buildApp(*dev)
+	var repo store.Repository = store.NewMemoryStore()
+	if *httpAPI != "" {
+		hs, err := store.NewHTTPStore(store.HTTPStoreConfig{
+			BaseURL: *httpAPI,
+			Client:  &http.Client{Timeout: 5 * time.Second},
+		})
+		if err != nil {
+			slog.Error("http connector init failed", "err", err)
+			os.Exit(1)
+		}
+		repo = hs
+	}
+
+	a, err := console.BuildApp(console.Config{
+		DevMode:       *dev,
+		AllowDemoAuth: true,
+		Store:         repo,
+	})
 	if err != nil {
 		slog.Error("init failed", "err", err)
 		os.Exit(1)
