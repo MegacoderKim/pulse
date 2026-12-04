@@ -95,9 +95,11 @@ if [ ! -f "${TEMPLATE_TOML}" ]; then
   exit 1
 fi
 
-TMP_DIR="$(mktemp -d)"
-TMP_TOML="${TMP_DIR}/fly.toml"
-trap 'rm -rf "${TMP_DIR}"' EXIT
+# Render the temporary Fly config inside ROOT_DIR using a gitignored +
+# dockerignored *.fly.local.toml filename so flyctl resolves Dockerfile
+# relative to the repo root without leaving tracked files behind.
+TMP_TOML="${ROOT_DIR}/.pulse-deploy.$$.fly.local.toml"
+trap 'rm -f "${TMP_TOML}"' EXIT
 
 sed \
   -e "s|__FLY_APP__|${FLY_APP}|g" \
@@ -114,8 +116,8 @@ if ! "${FLY_BIN}" status --app "${FLY_APP}" >/dev/null 2>&1; then
   "${FLY_BIN}" apps create "${FLY_APP}" --org "${FLY_ORG}"
 fi
 
-# Ensure a stable 32-byte cookie-signing secret exists in Fly Secrets (never printed).
-if ! "${FLY_BIN}" secrets list --app "${FLY_APP}" 2>/dev/null | awk '{print $1}' | grep -qx 'PULSE_COOKIE_SECRET'; then
+# Ensure a stable 32-byte cookie-signing secret exists in Fly Secrets (deployed or staged; never printed).
+if ! "${FLY_BIN}" secrets list --app "${FLY_APP}" 2>/dev/null | grep -Eq '^[[:space:]]*(\*[[:space:]]+)?PULSE_COOKIE_SECRET([[:space:]]|$)'; then
   if ! command -v openssl >/dev/null 2>&1; then
     echo "ERROR: openssl is required to generate PULSE_COOKIE_SECRET automatically." >&2
     exit 1
@@ -129,7 +131,6 @@ fi
 DEPLOY_ARGS=(
   deploy "${ROOT_DIR}"
   --config "${TMP_TOML}"
-  --dockerfile "${ROOT_DIR}/Dockerfile"
   --app "${FLY_APP}"
   --remote-only
   --ha="${FLY_HA}"
@@ -145,9 +146,13 @@ echo "Deploying Pulse 24-Example Gallery Hub to Fly.io app '${FLY_APP}' (region:
 PUBLIC_URL="${PULSE_PUBLIC_ORIGIN:-https://${FLY_APP}.fly.dev}"
 echo ""
 echo "Checking live health at ${PUBLIC_URL}/healthz ..."
-if curl -fsS "${PUBLIC_URL}/healthz" >/dev/null; then
-  echo "Pulse Gallery Hub is live: ${PUBLIC_URL}"
-else
-  echo "Deploy completed, but /healthz did not immediately return 200. Inspect with: ${FLY_BIN} logs --app ${FLY_APP}" >&2
-  exit 1
-fi
+for attempt in $(seq 1 10); do
+  if curl -fsS --max-time 5 "${PUBLIC_URL}/healthz" >/dev/null 2>&1; then
+    echo "Pulse Gallery Hub is live: ${PUBLIC_URL}"
+    exit 0
+  fi
+  sleep 3
+done
+
+echo "Deploy completed, but /healthz did not return 200 within 30s (DNS may still be propagating). Inspect with: ${FLY_BIN} logs --app ${FLY_APP}" >&2
+exit 1
