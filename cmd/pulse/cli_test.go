@@ -501,6 +501,16 @@ func TestRunNewSingleVMPackagingSessionPersistenceAndProxySSE(t *testing.T) {
 	if !strings.Contains(string(caddyBytes), "flush_interval -1") {
 		t.Fatalf("Caddyfile missing SSE flush_interval -1:\n%s", string(caddyBytes))
 	}
+	envExampleBytes, err := os.ReadFile(filepath.Join(appDir, ".env.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(envExampleBytes), "PULSE_COOKIE_SECRET=\n") {
+		t.Fatalf(".env.example must ship an empty PULSE_COOKIE_SECRET sample:\n%s", string(envExampleBytes))
+	}
+	if strings.Contains(string(envExampleBytes), "replace-with-openssl-rand-hex-32") {
+		t.Fatalf(".env.example must not ship the published 32-byte placeholder key:\n%s", string(envExampleBytes))
+	}
 
 	binPath := filepath.Join(tmp, "vm-app-bin")
 	build := exec.Command("go", "build", "-o", binPath, ".")
@@ -512,12 +522,14 @@ func TestRunNewSingleVMPackagingSessionPersistenceAndProxySSE(t *testing.T) {
 	sessDir := filepath.Join(tmp, "sessions")
 	secret := strings.Repeat("a1b2", 16)
 
-	// Starting with --data and unset PULSE_COOKIE_SECRET must fail fast!
-	badCmd := exec.Command(binPath, "--addr", "127.0.0.1:0", "--data", sessDir)
-	badCmd.Dir = appDir
-	badCmd.Env = append(os.Environ(), "PULSE_COOKIE_SECRET=")
-	if err := badCmd.Run(); err == nil {
-		t.Fatalf("expected non-zero exit when --data set without PULSE_COOKIE_SECRET")
+	// Starting with --data and an empty or placeholder PULSE_COOKIE_SECRET must fail fast!
+	for _, badSecret := range []string{"", "replace-with-openssl-rand-hex-32", "change-me-in-production-32-byte-secret"} {
+		badCmd := exec.Command(binPath, "--addr", "127.0.0.1:0", "--data", sessDir)
+		badCmd.Dir = appDir
+		badCmd.Env = append(os.Environ(), "PULSE_COOKIE_SECRET="+badSecret)
+		if err := badCmd.Run(); err == nil {
+			t.Fatalf("expected non-zero exit when --data set with PULSE_COOKIE_SECRET=%q", badSecret)
+		}
 	}
 
 	startInstance := func() (string, func()) {

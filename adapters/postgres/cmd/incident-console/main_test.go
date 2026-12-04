@@ -38,7 +38,7 @@ func TestValidateStartupConfigSecurityGuards(t *testing.T) {
 	}
 
 	// Missing or weak or placeholder PULSE_COOKIE_SECRET -> error.
-	for _, badSecret := range []string{"", "short", "change-me-in-production-32-byte-secret"} {
+	for _, badSecret := range []string{"", "short", "change-me-in-production-32-byte-secret", "replace-with-openssl-rand-hex-32"} {
 		if err := validateStartupConfig(startupConfig{Addr: "127.0.0.1:8083", DSN: validDSN, CookieSecret: badSecret, AllowDemoAuth: true}); err == nil {
 			t.Fatalf("expected error for weak/placeholder secret %q", badSecret)
 		}
