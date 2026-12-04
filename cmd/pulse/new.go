@@ -139,6 +139,14 @@ func (m *StarterModule) Mount(a *app.App) error {
 		rt.Output("val_years", "val_badge", func(r *reactive.ReadCtx) (any, error) {
 			return fmt.Sprintf("%%d yrs", years.Get(r)), nil
 		})
+
+		// Static dependency links (v0.4.0+ compatible) expose full graph lineage on
+		// cold /_pulse/manifest and pulse inspect without evaluating outputs.
+		rt.Graph.Link("rate", "multiplier")
+		rt.Graph.Link("years", "multiplier")
+		rt.Graph.Link("multiplier", "out:result_card")
+		rt.Graph.Link("rate", "out:val_rate")
+		rt.Graph.Link("years", "out:val_years")
 	})
 	return nil
 }

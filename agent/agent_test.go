@@ -32,9 +32,11 @@ func sampleManifest() app.AppManifest {
 		model := reactive.NewComputed(rt.Graph, "model", func(r *reactive.ReadCtx) (float64, error) {
 			return rSig.Get(r) * float64(ySig.Get(r)), nil
 		})
+		rt.Graph.Link("rate", "model")
+		rt.Graph.Link("years", "model")
 		rt.Output("summary", "summary", func(r *reactive.ReadCtx) (any, error) {
 			return model.Get(r)
-		})
+		}, app.WithDeps("model"))
 	})
 	return a.Manifest(context.Background())
 }

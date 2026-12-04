@@ -1,13 +1,20 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -245,6 +252,148 @@ func TestRunInspectFormatsAndErrors(t *testing.T) {
 	defer badJSON.Close()
 	if err := runInspect([]string{"--url", badJSON.URL}); err == nil {
 		t.Fatalf("expected error on invalid manifest JSON")
+	}
+}
+
+func TestRunInspectTriggersZeroDatabaseAndHTTPQueries(t *testing.T) {
+	var dbQueries atomic.Int64
+	var httpCalls atomic.Int64
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpCalls.Add(1)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer upstream.Close()
+
+	inSev := app.SelectInput("severity", "Severity", "all", []string{"all", "SEV-1"})
+	a := app.New(app.Config{
+		Name:           "InspectZeroIO",
+		EnableManifest: true,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	defer a.Close()
+
+	a.RegisterInputs(inSev)
+	a.OnSession(func(rt *app.Runtime) {
+		sev := app.Bind(rt, inSev)
+		rt.Output("incidents", "tbl", func(r *reactive.ReadCtx) (any, error) {
+			dbQueries.Add(1)
+			req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, upstream.URL, nil)
+			if resp, err := upstream.Client().Do(req); err == nil {
+				_ = resp.Body.Close()
+			}
+			return sev.Get(r), nil
+		}, app.WithInputDeps(inSev))
+	})
+
+	appSrv := httptest.NewServer(a.Handler())
+	defer appSrv.Close()
+
+	for _, format := range []string{"text", "json", "mermaid"} {
+		if err := runInspect([]string{"--url", appSrv.URL, "--format", format}); err != nil {
+			t.Fatalf("runInspect(%s) failed: %v", format, err)
+		}
+	}
+
+	if dbQueries.Load() != 0 {
+		t.Fatalf("pulse inspect executed %d database queries, want 0", dbQueries.Load())
+	}
+	if httpCalls.Load() != 0 {
+		t.Fatalf("pulse inspect executed %d upstream HTTP requests, want 0", httpCalls.Load())
+	}
+}
+
+func TestRunNewColdManifestIncludesCalculationEdges(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	if err := runNew([]string{"cold-starter", "--pulse-dir", repoRoot}); err != nil {
+		t.Fatalf("runNew: %v", err)
+	}
+
+	appDir := filepath.Join(tmp, "cold-starter")
+	binPath := filepath.Join(tmp, "cold-starter-bin")
+	build := exec.Command("go", "build", "-o", binPath, ".")
+	build.Dir = appDir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build generated starter failed: %v\n%s", err, string(out))
+	}
+
+	// Pick a free loopback port.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := exec.CommandContext(ctx, binPath, "--addr", addr)
+	srv.Dir = appDir
+	if err := srv.Start(); err != nil {
+		t.Fatalf("start starter binary: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		_ = srv.Wait()
+	})
+
+	// Query /_pulse/manifest COLD (never requesting GET / first!).
+	manifestURL := "http://" + addr + "/_pulse/manifest"
+	var manifest app.AppManifest
+	var fetched bool
+	client := &http.Client{Timeout: 2 * time.Second}
+	for i := 0; i < 40; i++ {
+		resp, err := client.Get(manifestURL)
+		if err == nil && resp.StatusCode == http.StatusOK {
+			err = json.NewDecoder(resp.Body).Decode(&manifest)
+			_ = resp.Body.Close()
+			if err != nil {
+				t.Fatalf("decode cold manifest: %v", err)
+			}
+			fetched = true
+			break
+		}
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !fetched {
+		t.Fatalf("starter failed to serve %s", manifestURL)
+	}
+
+	outDeps := make(map[string][]string, len(manifest.Outputs))
+	for _, o := range manifest.Outputs {
+		outDeps[o.ID] = o.Deps
+	}
+	if !slices.Contains(outDeps["result_card"], "multiplier") ||
+		!slices.Contains(outDeps["val_rate"], "rate") ||
+		!slices.Contains(outDeps["val_years"], "years") {
+		t.Fatalf("cold starter manifest missing output deps: %+v", outDeps)
+	}
+	for _, wantEdge := range []string{
+		"n_rate --> n_multiplier",
+		"n_years --> n_multiplier",
+		"n_multiplier --> n_out_result_card",
+		"n_rate --> n_out_val_rate",
+		"n_years --> n_out_val_years",
+	} {
+		if !strings.Contains(manifest.Mermaid, wantEdge) {
+			t.Fatalf("cold starter mermaid missing %q:\n%s", wantEdge, manifest.Mermaid)
+		}
 	}
 }
 

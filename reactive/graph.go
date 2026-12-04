@@ -152,6 +152,7 @@ type Graph struct {
 	epoch        uint64
 	nextOrder    int
 	nodes        map[string]*node
+	pendingLinks [][2]string
 	batchDepth   int
 	batchChanged map[string]struct{}
 	batchDirty   map[string]struct{}
@@ -205,7 +206,23 @@ func (g *Graph) registerNodeLocked(id string, kind NodeKind) *node {
 	}
 	g.nextOrder++
 	g.nodes[id] = n
+	g.resolvePendingLinksLocked()
 	return n
+}
+
+// DeclareNode ensures a structural node exists in the graph for static
+// inspection without registering any live evaluation closure. If id already
+// exists, DeclareNode is a no-op.
+func (g *Graph) DeclareNode(id string, kind NodeKind) {
+	if id == "" {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if _, exists := g.nodes[id]; exists {
+		return
+	}
+	g.registerNodeLocked(id, kind)
 }
 
 // replaceDepsLocked updates targetID's upstream dependencies to match newDeps
@@ -239,17 +256,41 @@ func (g *Graph) replaceDepsLocked(targetID string, newDeps map[string]struct{}) 
 }
 
 // Link explicitly registers a static dependency edge: target depends on source.
-// This allows dependency graphs to be inspected before first evaluation.
+// This allows dependency graphs to be inspected before first evaluation. If
+// either node has not been registered yet, the link is queued and resolved
+// automatically once both nodes exist (supporting forward references).
 func (g *Graph) Link(sourceID, targetID string) {
+	if sourceID == "" || targetID == "" || sourceID == targetID {
+		return
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	src, ok1 := g.nodes[sourceID]
 	dst, ok2 := g.nodes[targetID]
-	if !ok1 || !ok2 || sourceID == targetID {
+	if !ok1 || !ok2 {
+		g.pendingLinks = append(g.pendingLinks, [2]string{sourceID, targetID})
 		return
 	}
 	dst.deps[sourceID] = struct{}{}
 	src.subs[targetID] = struct{}{}
+}
+
+func (g *Graph) resolvePendingLinksLocked() {
+	if len(g.pendingLinks) == 0 {
+		return
+	}
+	remaining := g.pendingLinks[:0]
+	for _, edge := range g.pendingLinks {
+		src, ok1 := g.nodes[edge[0]]
+		dst, ok2 := g.nodes[edge[1]]
+		if ok1 && ok2 {
+			dst.deps[edge[0]] = struct{}{}
+			src.subs[edge[1]] = struct{}{}
+		} else {
+			remaining = append(remaining, edge)
+		}
+	}
+	g.pendingLinks = remaining
 }
 
 // markDownstreamLocked performs a breadth-first traversal from startID,
@@ -295,6 +336,7 @@ func (g *Graph) markDownstreamLocked(startID string) []string {
 func (g *Graph) Inspect() GraphSnapshot {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.resolvePendingLinksLocked()
 
 	ordered := make([]*node, 0, len(g.nodes))
 	for _, n := range g.nodes {

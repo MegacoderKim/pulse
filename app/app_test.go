@@ -42,15 +42,17 @@ func (m *testModule) Mount(a *app.App) error {
 			m.mu.Unlock()
 			return rate.Get(r) * float64(horizon.Get(r)), nil
 		})
+		rt.Graph.Link("rate", "shared_score")
+		rt.Graph.Link("horizon", "shared_score")
 
 		// Depends on shared (rate + horizon)
 		rt.Output("summary", "summary", func(r *reactive.ReadCtx) (any, error) {
 			return shared.Get(r)
-		})
+		}, app.WithDeps("shared_score"))
 		// Depends ONLY on rate -> should NOT re-render when only horizon changes!
 		rt.Output("rate_badge", "rate_badge", func(r *reactive.ReadCtx) (any, error) {
 			return rate.Get(r), nil
-		})
+		}, app.WithInputDeps(testRate))
 	})
 	return nil
 }
