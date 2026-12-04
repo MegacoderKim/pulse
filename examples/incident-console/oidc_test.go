@@ -275,10 +275,18 @@ func TestIncidentConsoleOIDCLoginRolesProtectedStreamAndLogout(t *testing.T) {
 		_ = sseResp.Body.Close()
 		t.Fatalf("authenticated /events expected 200 SSE, got %d %q", sseResp.StatusCode, sseResp.Header.Get("Content-Type"))
 	}
-	line, _ := bufio.NewReader(sseResp.Body).ReadString('\n')
+	reader := bufio.NewReader(sseResp.Body)
+	var frame strings.Builder
+	for {
+		line, err := reader.ReadString('\n')
+		frame.WriteString(line)
+		if err != nil || line == "\n" {
+			break
+		}
+	}
 	_ = sseResp.Body.Close()
-	if !strings.Contains(line, "connected") {
-		t.Fatalf("expected initial SSE connected event, got %q", line)
+	if !strings.Contains(frame.String(), "event: connected") {
+		t.Fatalf("expected initial SSE connected event, got %q", frame.String())
 	}
 
 	// 3. Operator signs in -> can acknowledge (200), cannot resolve (403).

@@ -5,6 +5,7 @@
       <div class="pulse-card-header">
         <span class="pulse-card-title">Active Incidents (Role-Guarded Actions)</span>
         <div class="is-flex is-align-items-center" style="gap:0.5rem;">
+          <span id="live-sync-badge" class="tag is-success is-light is-small" title="Live cross-session updates via SSE">● Live</span>
           <button type="button" class="button is-small is-light" title="Refresh incidents and audit history" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">↻ Refresh</button>
           <div class="select is-small">
             <select name="severity" hx-post="/_pulse/input/severity" hx-trigger="change" hx-swap="none">
@@ -55,4 +56,48 @@
     <pre class="pulse-graph-pre mt-2">{{.Mermaid}}</pre>
   </details>
 </details>
+
+<script nonce="{{.CSPNonce}}">
+(function() {
+  if (typeof EventSource === "undefined") return;
+  var badge = document.getElementById("live-sync-badge");
+  var hadError = false;
+  var refreshTimer = null;
+
+  function triggerRefresh() {
+    if (typeof htmx === "undefined") return;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(function() {
+      htmx.ajax("POST", "/_pulse/action/refresh_incidents", {swap: "none"});
+    }, 50);
+  }
+
+  var es = new EventSource("/events");
+  es.addEventListener("connected", function() {
+    if (badge) {
+      badge.textContent = "● Live";
+      badge.className = "tag is-success is-light is-small";
+    }
+    if (hadError) {
+      hadError = false;
+      triggerRefresh();
+    }
+  });
+  es.addEventListener("incident_changed", function() {
+    if (badge) {
+      badge.textContent = "● Live";
+      badge.className = "tag is-success is-light is-small";
+    }
+    hadError = false;
+    triggerRefresh();
+  });
+  es.onerror = function() {
+    hadError = true;
+    if (badge) {
+      badge.textContent = "○ Reconnecting…";
+      badge.className = "tag is-warning is-light is-small";
+    }
+  };
+})();
+</script>
 {{end}}
