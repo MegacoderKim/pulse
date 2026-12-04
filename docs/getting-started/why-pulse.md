@@ -33,7 +33,7 @@ Pulse eliminates the split. You declare **typed inputs**, compose **memoized com
 | **Languages & Tooling** | Go + TypeScript + Node.js + bundler + API schema glue | **Go only** (`go build`, standard `html/template`) |
 | **State Synchronization** | Manual REST/GraphQL endpoints + client caches + stale UI bugs | **Automatic server-side reactive DAG** with surgical OOB swaps |
 | **Dependency Footprint** | Hundreds of transitive `npm` and backend modules | **Zero external Go dependencies** (100% Go stdlib) |
-| **Security Posture** | Client-side XSS exposure + manual CORS/header wiring | **Strict nonce-based CSP, CSRF protection, rate limiting, and body caps built in** |
+| **Security Posture** | Client-side XSS exposure + manual CORS/header wiring | **Strict nonce-based CSP, CSRF protection, and body caps by default, with optional rate limiting** |
 | **Deployment** | CDN build + API container + reverse-proxy coordination | **Single static binary** (`embed.FS`), ~20 MB Alpine container |
 | **Testing** | Slow browser E2E suites + mocked API fixtures | **Millisecond browserless tests** (`app.NewTestSession` + `go test -race`) |
 | **AI & Team Legibility** | Scattered state across frontend and backend repos | **Plain Git-tracked `.go`/`.tmpl` files + auto-derived `AppManifest`, SVG/Mermaid DAG, and MCP server** |
@@ -54,6 +54,6 @@ Pulse shines wherever Go teams want fast, trustworthy interactive software witho
 
 ## Next Steps
 
-- [Quick Start](quickstart.md) — run all 6 interactive examples locally in under 60 seconds.
+- [Examples Gallery](../examples/gallery.md) — run all six interactive examples locally with `make examples`.
 - [Internal Tools & Capabilities](building-internal-tools.md) — see how Pulse handles RBAC actions, background SSE tasks, multi-app mounting, and persistence.
 - [Security Hardening](../guide/security.md) — review Pulse's defense-in-depth defaults.

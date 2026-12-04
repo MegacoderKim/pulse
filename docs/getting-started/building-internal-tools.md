@@ -6,15 +6,16 @@ Interactive dashboards need reactive sliders and charts — but real line-of-bus
 
 ## Everything You Need to Ship Complete Apps
 
-| Capability | Pulse Primitive | What It Gives You Out of the Box |
+| Capability | Pulse Primitive | How to Use It |
 |---|---|---|
 | **Typed Server Actions** | `app.ActionDef` (`POST /_pulse/action/{name}`) | Run imperative Go business logic (`ack_incident`, `upload_csv`, `start_simulation`), enforce role guards, publish events, refresh only affected OOB fragments, and display toast notifications. |
 | **Non-Blocking Background Jobs** | `reactive.Task[T]` + `sse.Broker` | Execute long-running simulations, batch jobs, or upstream API calls outside the reactive flush, cancel cleanly via `context.Context`, and stream live HTML progress over Server-Sent Events. |
 | **Built-In Auth & RBAC Guards** | `app.Principal`, `Authenticator`, `RequiredRole`, `OpsRole` | Plug in any identity provider (SSO headers, JWT, session lookup), bind sessions to principals with automatic rotation, and guard both routes (`app.RequireRole`) and actions (`ActionDef.RequiredRole`) with clean `401`/`403` responses. |
 | **Collision-Free Composition** | `app.Namespace` + shared `base.tmpl` | Mount the exact same reusable module multiple times on one page (such as per-region SLA panels) with automatic signal, input, and DOM ID isolation. |
-| **Zero-Friction Persistence** | `session.FileStore` + `session.Store` port | Survive container restarts immediately with atomic JSON file snapshots, and swap in Redis or Postgres later behind the exact same `session.Store` interface. |
-| **Multi-App Suites & Bookmarks** | `app.Mount` (`BasePath`) + URL Query Sync | Host multiple independent Pulse apps behind one Go `http.ServeMux` (`/pricing/`, `/capacity/`) with shareable deep-linked URL state and unified Prometheus `/metrics`. |
-| **Security by Default** | `security/` + `app.Config` | Nonce-based Content-Security-Policy, CSRF protection, token-bucket rate limiting, LRU/TTL bounded runtimes, request body caps (`413`), and SSE session verification + flood caps. |
+| **Session persistence** | `session.FileStore` and `session.CookieCodec` | Store input snapshots on a persistent volume and reuse the cookie-signing key across deployments so a returning browser can reopen its session. |
+| **Multi-app routing** | `http.ServeMux`, `http.StripPrefix`, and `App.Handler()` | Register each app under its own path and set its matching `BasePath`. The multi-app example enables URL bookmarks and exposes a shared metrics collector. |
+| **Request protection** | `security/` and `app.Config` | Pulse enables nonce-based CSP, CSRF protection, bounded session runtimes, and request body limits by default. Set `Config.RateLimiter` to enable rate limiting. |
+| **Session-specific event streams** | `App.VerifySession` and `sse.Broker.ServeTopic` | In the SSE handler, verify the signed session cookie and check that its session ID owns the requested stream before calling `ServeTopic`. |
 
 ---
 
