@@ -74,10 +74,10 @@ go test -race -timeout=60s -v ./examples/...
 ## Launch Classic 6 Examples on Separate Ports or via Docker
 
 ```bash
-# Classic 6 examples on ports 8080-8085:
+# Classic 6 examples on loopback ports 127.0.0.1:8080-8085 (set PULSE_EXAMPLES_BIND_HOST to override):
 make examples
 
-# Or via Docker Compose:
+# Or via Docker Compose (incident-console binds 127.0.0.1:8083 by default; set PULSE_DEMO_BIND_HOST to override):
 docker compose up --build
 ```
 

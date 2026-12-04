@@ -50,7 +50,9 @@ Templates are embedded with `//go:embed templates/*` for single-binary builds an
 When an input fails parsing or range validation:
 
 - The session signal stays safely at its **last valid value**.
-- Pulse responds with HTTP `422 Unprocessable Entity` containing `<div id="error-{name}" hx-swap-oob="innerHTML"><p class="pulse-field-error">...</p></div>`.
+- For registered inputs, Pulse responds with HTTP `422 Unprocessable Entity` containing `<div id="error-{name}" hx-swap-oob="innerHTML"><p class="pulse-field-error">...</p></div>`.
+- For unknown input names (e.g., a crafted `/_pulse/input/<unknown>` request) or malformed batch payloads, Pulse routes the HTTP `422` error to the fixed `<div id="pulse-global-error" hx-swap-oob="innerHTML">...</div>` container instead of reflecting unvalidated names into DOM `id` attributes.
+- `htmx.WrapOOB` HTML-escapes attribute values (`id`, `hx-swap-oob`) and sanitizes HTML tag names before emitting fragments.
 - Include the 4-line `htmx:beforeSwap` listener in `base.tmpl` so HTMX swaps 422 validation fragments seamlessly:
 
 ```js

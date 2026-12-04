@@ -1,6 +1,6 @@
 # Architecture & ADR-001
 
-Pulse uses an **onion-style core** with **hexagonal ports and adapters** at infrastructure boundaries—kept lean at 6 zero-dependency Go packages.
+Pulse uses an **onion-style core** with **hexagonal ports and adapters** at infrastructure boundaries—100% Go standard library in the root module, with optional database drivers isolated in submodules (`adapters/postgres`).
 
 ## System Layers
 
@@ -28,15 +28,22 @@ flowchart TB
 
 ```text
 pulse/
-├── reactive/    # Innermost reactive kernel (zero HTTP/HTML/session deps)
-├── session/     # Serializable Snapshot Store port, TTL MemoryStore, HMAC cookies
-├── htmx/        # HTMX 2.0 request/response helpers (OOB, HX-Redirect, 422)
-├── render/      # Application-owned html/template Renderer (embed.FS + bytes.Buffer)
-├── app/         # Modules, typed InputDefs, per-session Runtime, OOB dispatch, Manifest, TestKit
-├── assets/      # Embedded HTMX 2.0.4, Bulma 1.0.2, and Pulse theme CSS
-├── cmd/pulse/   # Developer CLI: pulse new, pulse dev, pulse inspect
-└── examples/
-    └── population/  # Flagship Population Projection dashboard
+├── reactive/          # Innermost reactive kernel (zero HTTP/HTML/session deps)
+├── session/           # Serializable Snapshot Store + CASStore port, MemoryStore, FileStore, HMAC cookies
+├── htmx/              # HTMX 2.0 request/response helpers (escaped WrapOOB, SafeRedirect, 422)
+├── render/            # Application-owned html/template Renderer (embed.FS + bytes.Buffer)
+├── app/               # Modules, typed InputDefs, Actions, per-session Runtime, OOB dispatch, Manifest, TestKit
+├── assets/            # Embedded HTMX 2.0.4, Bulma 1.0.2, and Pulse Light/Dark theme CSS & JS
+├── auth/oidc/         # Zero-dependency OIDC Authorization Code + PKCE S256 + JWKS provider
+├── charts/            # Six dark-mode-aware server-rendered SVG charts
+├── events/            # Pub/sub EventBus port + MemoryBus
+├── sse/               # W3C Server-Sent Events Broker with client/topic caps
+├── security/          # Nonce CSP headers and bounded token-bucket RateLimiter
+├── telemetry/         # Prometheus /metrics collector and Observer hooks
+├── agent/             # Read-only AI Agent policy, context compiler, and AuditLog
+├── cmd/pulse/         # Developer CLI: pulse new, pulse dev, pulse inspect, pulse mcp, pulse version
+├── adapters/postgres/ # Optional pgx/v5 submodule keeping root go.mod zero-dependency
+└── examples/          # Unified Gallery Hub + 24 race-tested showcase apps
 ```
 
 ## Key Decisions (ADR-001)

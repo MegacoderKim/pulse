@@ -43,7 +43,7 @@ Pulse ships a pre-configured Keycloak realm template at [`deploy/keycloak/realm-
    export PULSE_OIDC_CLIENT_SECRET="$(openssl rand -hex 24)"
    docker compose -f deploy/keycloak/docker-compose.saml.yml up --build
    ```
-   `keycloak-realm-init` validates that `PULSE_OIDC_CLIENT_SECRET` is not a placeholder and provisions it into the imported realm, while `keycloak` and `incident-console` share one loopback network namespace so both the host browser and the console reach the exact same issuer URL (`http://127.0.0.1:8090/realms/pulse`).
+   `keycloak-realm-init` runs `deploy/keycloak/render-realm.sh` to reject missing/placeholder `PULSE_OIDC_CLIENT_SECRET` values and inject your secret into `realm-pulse-saml-broker.json` (which explicitly defines `basic`, `profile`, `email`, and `groups` client scopes for Keycloak 26 compatibility). `keycloak` and `incident-console` share one loopback network namespace (`network_mode: "service:keycloak"`) so both the host browser and the console reach the exact same issuer URL (`http://127.0.0.1:8090/realms/pulse`).
 2. Or, for an existing Keycloak instance, open Keycloak Admin Console → **Create Realm** → import `realm-pulse-saml-broker.json`, then replace the `__PULSE_OIDC_CLIENT_SECRET__` client secret placeholder on `pulse-incident-console` with your deployment-specific secret.
 3. Under **Identity providers → `corp-saml-idp`**:
    - Paste your company IdP's **Single Sign-On Service URL**, **Single Logout Service URL**, **IdP Entity ID**, and **X.509 signing certificate** (or import your IdP's SAML metadata XML directly).
@@ -85,7 +85,7 @@ export PULSE_OIDC_ROLE_MAP="pulse-admins=admin,pulse-operators=operator,pulse-vi
 4. **Denied action:** Click **Resolve** on `INC-101` → rejected (`403 Forbidden`, requires `admin`).
 5. **Logout:** Click **Sign out** (`POST /auth/logout`) → session revoked immediately; navigating back to `/` redirects to `/auth/login` and API/SSE requests return `401 Unauthorized`.
 
-This entire 3-party SAML XML → Keycloak Broker → Pulse OIDC flow (including permitted `ack_incident`, denied `resolve_incident`, and logout revocation) is verified automatically in `examples/incident-console/saml_keycloak_test.go`.
+This entire 3-party SAML XML → Keycloak Broker → Pulse OIDC flow (including permitted `ack_incident`, denied `resolve_incident`, and logout revocation) is verified automatically both in unit/integration tests (`examples/incident-console/saml_keycloak_test.go`) and against a live Keycloak 26 + PostgreSQL + Incident Console Docker Compose stack via `./deploy/keycloak/verify-saml-compose.sh` (run on every PR in CI as `Keycloak SAML Broker Compose E2E`).
 
 ---
 

@@ -11,9 +11,9 @@ Pulse is designed to be **secure by default**—defending against CSRF, XSS, ses
 | **Runtime Memory Cap** | LRU + idle TTL eviction on in-process session runtimes prevents cookie-less `GET /` OOM DoS | `Config.MaxActiveRuntimes` (default `4096`), `Config.RuntimeIdleTTL` (default `30m`) |
 | **Body Size Cap** | `http.MaxBytesReader` enforces hard request size limits (`413 Payload Too Large`) across inputs, batches, and actions | `Config.MaxBodyBytes` (default `1 MiB`), `ActionDef.MaxBodyBytes` (e.g. `2 MiB` uploads) |
 | **Rate Limiting** | Memory-bounded token-bucket limiter (`429 Too Many Requests` + `Retry-After`) with opt-in trusted proxy CIDRs | `Config.RateLimiter = security.NewRateLimiter(...)` |
-| **Session Integrity** | HMAC-SHA256 `HttpOnly` cookies, auto-`Secure` over TLS, `PreviousSecrets` key rotation, `Principal.ID` binding, auto-rotation on login | `session.CookieCodec`, `app.RotateSession`, `app.VerifySession` |
+| **Session Integrity** | HMAC-SHA256 `HttpOnly` cookies, auto-`Secure` over TLS, `PreviousSecrets` key rotation, `Principal.ID` binding, cross-account reset on A→B rotation, and shared OIDC logout revocation | `session.CookieCodec`, `app.RotateSession`, `app.VerifySession`, `oidc.Config.SessionStore` |
 | **Ops Endpoint RBAC** | Gate `GET /_pulse/manifest` and `GET /metrics` behind an admin/ops role | `Config.OpsRole: "admin"` |
-| **Template & Redirect Hygiene** | `safeHTML` disabled by default (`AllowUnsafeHTML: false`); `htmx.SafeRedirect` blocks `//evil.com` and external schemes | `render.Config.AllowUnsafeHTML`, `htmx.SafeRedirect` |
+| **Template, SVG & Redirect Hygiene** | `safeHTML` disabled by default (`AllowUnsafeHTML: false`); `htmx.WrapOOB` escapes attributes & sanitizes tags; unknown-field errors route to `#pulse-global-error`; `charts.Donut` validates/escapes colors; `htmx.SafeRedirect` blocks `//evil.com` and external schemes | `render.Config.AllowUnsafeHTML`, `htmx.WrapOOB`, `htmx.SafeRedirect`, `charts.Donut` |
 | **SSE Flood & IDOR Defense** | `sse.WithMaxClients` / `sse.WithMaxPerTopic` (`429`) + `a.VerifySession(r)` ownership check | `sse.NewBroker(...)` |
 
 ## Example: Production-Hardened `app.Config`
@@ -74,10 +74,16 @@ a.Handle("GET", "/events/{sid}", "Session SSE stream", http.HandlerFunc(func(w h
 }))
 ```
 
-## Automated Security Scanning in CI
+## Secret Hygiene & Loopback Demo Defaults
 
-Every push, pull request, and weekly Monday schedule runs `.github/workflows/security.yml`:
+- **No committed placeholder cookie secrets:** `pulse new` writes an empty `PULSE_COOKIE_SECRET=` in `.env.example`. When durable session storage (`--data` / `PULSE_DATA_DIR`) is enabled in generated starters or in `adapters/postgres/cmd/incident-console`, startup fails fast if `PULSE_COOKIE_SECRET` is empty, shorter than 32 bytes, or matches a placeholder prefix (`replace-with*`, `change-me*`).
+- **Loopback-by-default demo consoles:** `examples/incident-console` binds `127.0.0.1:8083` by default and refuses non-loopback `--addr` values unless `PULSE_ALLOW_NON_LOOPBACK_DEMO=1` is set explicitly. Similarly, `docker-compose.yml` binds `incident-console` (`127.0.0.1:8083`) and `incident-console-pg` (`127.0.0.1:8086`) to host loopback unless `PULSE_DEMO_BIND_HOST` is overridden, and `scripts/run-examples.sh` (`make examples`) binds `127.0.0.1` unless `PULSE_EXAMPLES_BIND_HOST` is set.
+
+## Automated Security Scanning & Verification in CI
+
+Every push, pull request, and weekly Monday schedule runs `.github/workflows/security.yml` alongside `.github/workflows/ci.yml`:
 
 - **`govulncheck ./...`** — official Go vulnerability database check.
 - **`gosec`** — static AST security analysis across all core Pulse packages.
+- **Runtime & Deployment Security Checks (`ci.yml`)** — verifies loopback-by-default Docker Compose bindings, startup rejection of missing/placeholder secrets, `PostgreSQL Persistence Integration`, and full `Keycloak SAML Broker Compose E2E` login & logout revocation.
 - **Dependabot** (`.github/dependabot.yml`) monitors GitHub Actions, Docker base images, and MkDocs dependencies weekly.

@@ -29,6 +29,9 @@ Include `/_pulse/assets/pulse.js` in `<head>` and add any button with `data-puls
 | `charts.Waterfall(steps, prefix)` | Financial Bridge Waterfall | Floating positive/negative deltas, dashed bridge connectors, total pillars, value labels |
 | `charts.Donut(slices, centerLabel, centerValue)` | Ring / Donut Breakdown | Precision SVG stroke-dasharray arcs, center KPI callout, aligned percentage legend |
 
+!!! info "Safe SVG Color Validation (`charts.Donut`)"
+    Caller-supplied `DonutSlice.Color` values are validated against safe CSS/SVG syntaxes (hex, `rgb`/`rgba`, `hsl`/`hsla`, ASCII named colors, and `var(--...)`) and HTML-escaped on both ring `stroke` and legend `fill` attributes. Unsupported or malformed values fall back automatically to Pulse's built-in palette.
+
 ## Try Charts Studio Locally
 
 ```bash

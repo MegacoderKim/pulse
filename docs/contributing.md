@@ -31,16 +31,18 @@ gh pr create --fill
 
 ---
 
-## Required Status Checks
+## CI & Required Status Checks
 
-Before a PR can merge into `main`, GitHub enforces that the branch is **up to date with `main`** and that all **4 GitHub Actions checks** pass:
+Before a PR can merge into `main`, GitHub enforces that the branch is **up to date with `main`** and that the **4 ruleset-required checks** pass; `.github/workflows/ci.yml` also runs **2 additional integration & E2E jobs** on every pull request:
 
-| Check Name | Workflow | Scope |
-|---|---|---|
-| `Go Test, Race & Cross-Build` | `ci.yml` | `go vet`, `go test -race -cover ./...`, benchmark smoke, Linux & macOS cross-compile |
-| `MkDocs Strict Build` | `ci.yml` | `mkdocs build --strict` |
-| `Go Vulnerability Check (govulncheck)` | `security.yml` | Reachable Go vulnerability scan |
-| `Static Security Analysis (gosec)` | `security.yml` | Static security scan on all core framework packages |
+| Check Name | Workflow | Ruleset Required | Scope |
+|---|---|---|---|
+| `Go Test, Race & Cross-Build` | `ci.yml` | Yes | `go vet`, `go test -race -cover ./...`, benchmark smoke, CLI/Gallery/all 24 examples + Linux & macOS cross-compile, `pulse new` & single-VM Docker smoke |
+| `MkDocs Strict Build` | `ci.yml` | Yes | `mkdocs build --strict` |
+| `Go Vulnerability Check (govulncheck)` | `security.yml` | Yes | Reachable Go vulnerability scan |
+| `Static Security Analysis (gosec)` | `security.yml` | Yes | Static security scan on all core framework packages |
+| `PostgreSQL Persistence Integration` | `ci.yml` | CI PR job | Real PostgreSQL 17 integration suite, loopback Compose & startup secret enforcement, external module consumer build |
+| `Keycloak SAML Broker Compose E2E` | `ci.yml` | CI PR job | Live Keycloak 26 + PostgreSQL + Incident Console SAML→OIDC discovery, provisioning, RBAC & logout revocation |
 
 If `main` advances while your PR is open, rebase your feature branch:
 
@@ -57,7 +59,7 @@ git push --force-with-lease
 - **Zero external Go dependencies:** `go.mod` must stay 100% Go standard library.
 - **Strict CSP compliance:** Never introduce inline JS attributes (`onclick`, `onchange`). Any required inline `<script>` must carry `nonce="{{.CSPNonce}}"`.
 - **Test coverage:** Include deterministic tests (`app.NewTestSession` for app/HTML flows) passing cleanly with `-race`.
-- **Examples:** If you touch templates, CSS/JS assets, or HTTP middleware, run `make examples` and confirm zero browser console or CSP violations.
+- **Examples:** If you touch templates, CSS/JS assets, or HTTP middleware, run `make gallery` (or `make examples`, which binds `127.0.0.1` by default) and confirm zero browser console or CSP violations.
 
 ---
 

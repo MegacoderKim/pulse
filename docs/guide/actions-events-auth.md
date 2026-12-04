@@ -32,6 +32,9 @@ Invoke from HTML with standard HTMX:
 </button>
 ```
 
+!!! note "Concurrency & Panic Safety in Actions"
+    Read-only actions (that do not mutate session inputs) skip snapshot writes completely so they never clobber concurrent replica edits. Actions that mutate inputs persist through optimistic CAS (`SaveIfVersion`) and merge only the inputs changed by the action on conflict—without replaying `ActionDef.Handler` side effects. Panicking action handlers safely release the session lock and roll back uncommitted input edits.
+
 ## 2. Composable Namespaced Modules (`app.Namespace`)
 
 Mount the exact same Go module multiple times on one page without signal or DOM ID collisions:
@@ -75,9 +78,9 @@ Config{
 }
 ```
 
-Use `ActionDef.RequiredRole` for action-level RBAC or `app.RequireRole("admin", handler)` for custom routes.
+Use `ActionDef.RequiredRole` for action-level RBAC or `app.RequireRole("admin", handler)` for custom routes. On login or account change, `App.RotateSession` isolates sessions across account switches (resetting inputs to defaults on A→B switches while preserving anonymous→authenticated sign-in). See [OIDC Login (`auth/oidc`)](oidc-auth.md) and [SAML 2.0 via Keycloak](saml-keycloak.md) for zero-dependency SSO.
 
 ## 6. URL Bookmarkable State & Telemetry (`/metrics`)
 
 - Set `BookmarkURL: true` to hydrate initial input signals from URL query parameters (`GET /?seats=100&tier=enterprise`) and automatically sync updates via `HX-Replace-Url`.
-- Set `Telemetry: telemetry.NewCollector(logger)` to expose Prometheus text exposition metrics at `GET /metrics` (`pulse_http_requests_total`, `pulse_reactive_flushes_total`, `pulse_reactive_outputs_rendered_total`, `pulse_actions_total`).
+- Set `Telemetry: telemetry.NewCollector(logger)` to expose Prometheus text exposition metrics at `GET /metrics` (`pulse_http_requests_total`, `pulse_reactive_flushes_total`, `pulse_reactive_outputs_rendered_total`, `pulse_actions_total`). HTTP request instrumentation wraps `Authenticator` and panic recovery so every completed request—including early `401` auth rejections and recovered pre-response `500` panics—is counted and logged exactly once.
