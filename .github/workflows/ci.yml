@@ -121,6 +121,91 @@ jobs:
             exit 1
           )
 
+      - name: Verify Generated Single-VM Docker Packaging, Proxy SSE & Container Replacement
+        run: |
+          set -euo pipefail
+          TMP_DIR="$(mktemp -d)"
+          VOL_NAME="pulse-vm-smoke-$$"
+          NET_NAME="pulse-vm-net-$$"
+          APP_C1="pulse-vm-app1-$$"
+          APP_C2="pulse-vm-app2-$$"
+          CADDY_C="pulse-vm-caddy-$$"
+          cleanup() {
+            docker rm -f "$CADDY_C" "$APP_C1" "$APP_C2" >/dev/null 2>&1 || true
+            docker network rm "$NET_NAME" >/dev/null 2>&1 || true
+            docker volume rm "$VOL_NAME" >/dev/null 2>&1 || true
+            rm -rf "$TMP_DIR"
+          }
+          trap cleanup EXIT
+
+          go build -o "$TMP_DIR/pulse" ./cmd/pulse
+          (
+            cd "$TMP_DIR"
+            ./pulse new vm-smoke-app
+            cd vm-smoke-app
+            go mod tidy
+
+            SECRET="$(openssl rand -hex 32)"
+            PULSE_COOKIE_SECRET="$SECRET" APP_DOMAIN=":8080" docker compose config --quiet
+
+            # Build generated Dockerfile directly from "."
+            docker build -t vm-smoke-app:test .
+            docker network create "$NET_NAME"
+            docker volume create "$VOL_NAME"
+
+            # Start Container #1 with persistent volume + cookie secret
+            docker run -d --name "$APP_C1" --network "$NET_NAME" --network-alias app \
+              -e "PULSE_COOKIE_SECRET=$SECRET" \
+              -e "PULSE_DATA_DIR=/data/sessions" \
+              -v "${VOL_NAME}:/data/sessions" \
+              vm-smoke-app:test
+
+            # Start Caddy reverse proxy using generated Caddyfile (HTTP on :18080 for CI smoke)
+            sed 's/{\$APP_DOMAIN:localhost}/:18080/' Caddyfile > "$TMP_DIR/Caddyfile.ci"
+            docker run -d --name "$CADDY_C" --network "$NET_NAME" \
+              -p 18080:18080 \
+              -v "$TMP_DIR/Caddyfile.ci:/etc/caddy/Caddyfile:ro" \
+              caddy:2-alpine
+
+            # Wait for /healthz through Caddy reverse proxy
+            for i in $(seq 1 40); do
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/healthz || true)" = "200" ]; then
+                break
+              fi
+              sleep 0.5
+            done
+            curl -fsS http://127.0.0.1:18080/healthz | grep -q '"status":"ok"'
+
+            # Establish browser session, mutate input to 14.2, and verify SSE streams through Caddy
+            curl -fsS -c "$TMP_DIR/cookies.txt" http://127.0.0.1:18080/ > /dev/null
+            curl -fsS -b "$TMP_DIR/cookies.txt" -c "$TMP_DIR/cookies.txt" \
+              -H "HX-Request: true" -X POST -d "rate=14.2" \
+              http://127.0.0.1:18080/_pulse/input/rate | grep -q '14.2%'
+
+            SSE_OUT="$(curl -fsSN --max-time 3 -b "$TMP_DIR/cookies.txt" http://127.0.0.1:18080/events || true)"
+            echo "$SSE_OUT" | grep -q 'event: ready'
+            echo "$SSE_OUT" | grep -q 'data: connected'
+
+            # Replace Container #1 with a brand-new Container #2 mounting the same FileStore volume!
+            docker rm -f "$APP_C1"
+            docker run -d --name "$APP_C2" --network "$NET_NAME" --network-alias app \
+              -e "PULSE_COOKIE_SECRET=$SECRET" \
+              -e "PULSE_DATA_DIR=/data/sessions" \
+              -v "${VOL_NAME}:/data/sessions" \
+              vm-smoke-app:test
+
+            for i in $(seq 1 40); do
+              if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/healthz || true)" = "200" ]; then
+                break
+              fi
+              sleep 0.5
+            done
+
+            # Same browser cookie restores rate=14.2 after complete container replacement!
+            curl -fsS -b "$TMP_DIR/cookies.txt" http://127.0.0.1:18080/ | grep -q '14.2%'
+            echo "Single-VM Docker container replacement & Caddy SSE smoke test PASSED!"
+          )
+
   docs-check:
     name: MkDocs Strict Build
     runs-on: ubuntu-latest

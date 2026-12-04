@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +54,11 @@ func TestRunNewValidationAndScaffolding(t *testing.T) {
 	for _, rel := range []string{
 		"demo-app/go.mod",
 		"demo-app/main.go",
+		"demo-app/Dockerfile",
+		"demo-app/docker-compose.yml",
+		"demo-app/Caddyfile",
+		"demo-app/.env.example",
+		"demo-app/.dockerignore",
 		"demo-app/templates/base.tmpl",
 		"demo-app/templates/pages/index.tmpl",
 		"demo-app/templates/partials/outputs.tmpl",
@@ -447,5 +456,186 @@ func TestDevFileWatcherSnapshotsAndDiff(t *testing.T) {
 	removed := diffSnapshots(snap2, snap3)
 	if len(removed) != 1 || removed[0] != "extra.tmpl" {
 		t.Fatalf("expected extra.tmpl removal, got %v", removed)
+	}
+}
+
+func TestRunNewSingleVMPackagingSessionPersistenceAndProxySSE(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	if err := runNew([]string{"vm-app", "--pulse-dir", repoRoot}); err != nil {
+		t.Fatalf("runNew: %v", err)
+	}
+	appDir := filepath.Join(tmp, "vm-app")
+
+	// Verify generated Dockerfile builds from "." and Compose configures PULSE_COOKIE_SECRET + volume.
+	dfBytes, err := os.ReadFile(filepath.Join(appDir, "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dfBytes), "go build") || !strings.Contains(string(dfBytes), " .") {
+		t.Fatalf("Dockerfile must build app from '.':\n%s", string(dfBytes))
+	}
+	compBytes, err := os.ReadFile(filepath.Join(appDir, "docker-compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(compBytes), "PULSE_COOKIE_SECRET") || !strings.Contains(string(compBytes), "pulse-sessions:/data/sessions") {
+		t.Fatalf("docker-compose.yml missing secret or session.FileStore volume:\n%s", string(compBytes))
+	}
+	caddyBytes, err := os.ReadFile(filepath.Join(appDir, "Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(caddyBytes), "flush_interval -1") {
+		t.Fatalf("Caddyfile missing SSE flush_interval -1:\n%s", string(caddyBytes))
+	}
+
+	binPath := filepath.Join(tmp, "vm-app-bin")
+	build := exec.Command("go", "build", "-o", binPath, ".")
+	build.Dir = appDir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build generated app: %v\n%s", err, string(out))
+	}
+
+	sessDir := filepath.Join(tmp, "sessions")
+	secret := strings.Repeat("a1b2", 16)
+
+	// Starting with --data and unset PULSE_COOKIE_SECRET must fail fast!
+	badCmd := exec.Command(binPath, "--addr", "127.0.0.1:0", "--data", sessDir)
+	badCmd.Dir = appDir
+	badCmd.Env = append(os.Environ(), "PULSE_COOKIE_SECRET=")
+	if err := badCmd.Run(); err == nil {
+		t.Fatalf("expected non-zero exit when --data set without PULSE_COOKIE_SECRET")
+	}
+
+	startInstance := func() (string, func()) {
+		t.Helper()
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		_ = ln.Close()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cmd := exec.CommandContext(ctx, binPath, "--addr", addr, "--data", sessDir)
+		cmd.Dir = appDir
+		cmd.Env = append(os.Environ(), "PULSE_COOKIE_SECRET="+secret)
+		if err := cmd.Start(); err != nil {
+			cancel()
+			t.Fatalf("start instance: %v", err)
+		}
+		stop := func() {
+			cancel()
+			_ = cmd.Wait()
+		}
+
+		client := &http.Client{Timeout: time.Second}
+		ready := false
+		for i := 0; i < 40; i++ {
+			resp, err := client.Get("http://" + addr + "/healthz")
+			if err == nil && resp.StatusCode == http.StatusOK {
+				_ = resp.Body.Close()
+				ready = true
+				break
+			}
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if !ready {
+			stop()
+			t.Fatalf("instance failed /healthz on %s", addr)
+		}
+		return addr, stop
+	}
+
+	// Front the instance with an unbuffered reverse proxy (matching Caddy flush_interval -1).
+	var target atomic.Pointer[url.URL]
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rp := httputil.NewSingleHostReverseProxy(target.Load())
+		rp.FlushInterval = -1
+		rp.ServeHTTP(w, r)
+	}))
+	defer proxy.Close()
+
+	// 1. Start Instance 1, verify /healthz, change rate=12.5, and verify SSE through reverse proxy!
+	addr1, stop1 := startInstance()
+	u1, _ := url.Parse("http://" + addr1)
+	target.Store(u1)
+
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Jar: jar, Timeout: 5 * time.Second}
+
+	hResp, err := browser.Get(proxy.URL + "/healthz")
+	if err != nil || hResp.StatusCode != http.StatusOK {
+		t.Fatalf("proxy /healthz failed: err=%v resp=%v", err, hResp)
+	}
+	_ = hResp.Body.Close()
+
+	initResp, err := browser.Get(proxy.URL + "/")
+	if err != nil || initResp.StatusCode != http.StatusOK {
+		t.Fatalf("initial GET / failed: err=%v", err)
+	}
+	_ = initResp.Body.Close()
+
+	updReq, _ := http.NewRequest(http.MethodPost, proxy.URL+"/_pulse/input/rate", strings.NewReader("rate=12.5"))
+	updReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	updReq.Header.Set("HX-Request", "true")
+	updResp, err := browser.Do(updReq)
+	if err != nil || updResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /_pulse/input/rate failed: err=%v", err)
+	}
+	_ = updResp.Body.Close()
+
+	// Verify SSE reaches browser through the reverse proxy!
+	sseCtx, cancelSSE := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelSSE()
+	sseReq, _ := http.NewRequestWithContext(sseCtx, http.MethodGet, proxy.URL+"/events", nil)
+	sseResp, err := browser.Do(sseReq)
+	if err != nil {
+		t.Fatalf("GET /events via proxy: %v", err)
+	}
+	if sseResp.StatusCode != http.StatusOK || !strings.Contains(sseResp.Header.Get("Content-Type"), "text/event-stream") {
+		_ = sseResp.Body.Close()
+		t.Fatalf("proxy /events expected 200 text/event-stream, got %d %q", sseResp.StatusCode, sseResp.Header.Get("Content-Type"))
+	}
+	reader := bufio.NewReader(sseResp.Body)
+	line1, _ := reader.ReadString('\n')
+	line2, _ := reader.ReadString('\n')
+	_ = sseResp.Body.Close()
+	if !strings.Contains(line1+line2, "event: ready") || !strings.Contains(line1+line2, "data: connected") {
+		t.Fatalf("expected SSE ready/connected frames through proxy, got %q %q", line1, line2)
+	}
+
+	// 2. Replace Instance 1 with Instance 2 using the same FileStore volume & PULSE_COOKIE_SECRET!
+	stop1()
+	addr2, stop2 := startInstance()
+	defer stop2()
+	u2, _ := url.Parse("http://" + addr2)
+	target.Store(u2)
+
+	// 3. Same browser session cookie restores rate=12.5 cleanly after replacement!
+	afterResp, err := browser.Get(proxy.URL + "/")
+	if err != nil {
+		t.Fatalf("GET / after container replacement: %v", err)
+	}
+	defer func() { _ = afterResp.Body.Close() }()
+	afterBody, _ := io.ReadAll(afterResp.Body)
+	if afterResp.StatusCode != http.StatusOK || !strings.Contains(string(afterBody), "12.5%") {
+		t.Fatalf("session state 12.5%% did not restore after replacement: status=%d", afterResp.StatusCode)
 	}
 }
