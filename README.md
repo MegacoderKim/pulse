@@ -6,9 +6,11 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/MegacoderKim/pulse.svg)](https://pkg.go.dev/github.com/MegacoderKim/pulse)
 [![License: MIT](https://img.shields.io/badge/License-MIT-indigo.svg)](LICENSE)
 
-**Build live, reactive web apps and internal tools entirely in Go — one static binary, zero JavaScript build pipeline, and zero third-party Go dependencies.**
+**Turn Go into live dashboards, internal tools, and interactive microsites.**
 
-Declare typed inputs, compose memoized derived models, and bind server-rendered HTML outputs directly in idiomatic Go. When an operator filters a table or triggers a role-guarded action, Pulse recalculates **only the invalidated dependency subgraph** in microseconds and streams surgical HTML fragment updates over standard HTTP using HTMX `hx-swap-oob`.
+Build fast, interactive web apps directly on top of your Go business logic — one static binary, zero JavaScript build pipeline, zero third-party Go dependencies, and zero vendor lock-in.
+
+Internal dashboards, ops consoles, calculators, and team microsites shouldn't wait on a separate frontend codebase, a throwaway API layer, or per-seat tool licenses. With Pulse, the engineers who already own your Go data and services ship interactive web apps directly — with live charts, role-based workflows, company SSO, and real-time updates streamed surgically over plain HTTP via HTMX `hx-swap-oob`.
 
 📖 **Documentation:** [https://megacoderkim.github.io/pulse/](https://megacoderkim.github.io/pulse/)
 

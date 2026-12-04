@@ -1,17 +1,17 @@
 # Why Pulse?
 
-**Build live, reactive web apps and internal tools entirely in Go — one static binary, zero JavaScript build pipeline, and zero third-party Go dependencies.**
+**Turn Go into live dashboards, internal tools, and interactive microsites — one static binary, zero JavaScript build pipeline, and zero vendor lock-in.**
 
 ---
 
 ## The Problem Pulse Solves
 
-Most teams building internal consoles, analytics dashboards, calculators, or operational portals end up maintaining **two separate worlds**:
+Internal dashboards, ops consoles, calculators, and team microsites shouldn't wait on a separate frontend team, a throwaway API layer, or per-seat low-code licenses. Yet most teams still get stuck choosing between **two awkward worlds**:
 
-1. A Go backend where the real domain logic, databases, auth, and gRPC/SQL clients already live.
-2. A sprawling JavaScript/TypeScript frontend with hundreds of `npm` packages, a bundler, client state stores, CORS configuration, and a custom JSON API layer — just to wire sliders, filters, tables, and buttons back to Go.
+1. Maintaining a Go backend where the real domain logic, databases, auth, and gRPC/SQL clients already live — then bolting on a separate JavaScript/TypeScript frontend, bundler, client state store, and custom JSON API just to wire sliders, filters, tables, and buttons back to Go.
+2. Putting critical internal workflows inside hosted drag-and-drop tools with per-seat pricing, logic trapped outside Git and CI, and painful limits the moment requirements outgrow templates.
 
-Every small feature turns into a multi-layer chore across two languages, two test runners, and two deployment pipelines.
+Every small product request turns into either a multi-layer chore across two languages and deployment pipelines, or another brittle tool outside engineering's normal workflow.
 
 ---
 
@@ -26,7 +26,16 @@ Pulse eliminates the split. You declare **typed inputs**, compose **memoized com
 
 ---
 
-## Traditional Split Stack vs. Pulse
+## How Pulse Compares to Common Approaches
+
+| Approach | Where It Shines | Where Internal Teams Hit Friction |
+|---|---|---|
+| **Scripting & Notebook App Tools** | Rapid data prototypes | Hard to connect directly to Go services, enforce enterprise RBAC/SSO, or ship a single hardened binary |
+| **Hosted Low-Code Builders** | Quick drag-and-drop CRUD screens | Per-seat pricing, logic trapped outside Git/CI, and friction when workflows outgrow templates |
+| **Split Frontend + API Stack** | Bespoke consumer products | Heavy tax for internal tools & microsites — two languages, two pipelines, and constant API glue |
+| **Pulse (Pure Go)** | **Live dashboards, internal tools & microsites** | **Plain Git-tracked Go, instant interactive UI, built-in OIDC/SAML & RBAC, and one static binary you own** |
+
+### Under the Hood: Split Stack vs. Pulse
 
 | Dimension | Traditional Split SPA + API | Pulse (Pure Go + HTMX) |
 |---|---|---|
@@ -40,20 +49,20 @@ Pulse eliminates the split. You declare **typed inputs**, compose **memoized com
 
 ---
 
-## Built for Real Production Workloads
+## What Teams Ship With Pulse
 
-Pulse shines wherever Go teams want fast, trustworthy interactive software without the frontend tax:
+Pulse shines wherever teams want fast, trustworthy interactive apps on top of Go without the frontend tax:
 
-- **Internal Operations Consoles** — Incident triage, feature flags, approval workflows, and audit logs with built-in RBAC guards.
-- **Executive & Product Analytics Dashboards** — Multi-chart SVG studios (Candlestick, Forecast Fan, Heatmaps, Waterfalls, Scatter, Donut) with selective subgraph recomputation and Light/Dark mode.
-- **Interactive Simulations & Calculators** — Capacity planners, pricing configurators, and Monte Carlo background jobs streaming live progress over Server-Sent Events (SSE).
-- **Data Explorers & Admin Portals** — Multipart CSV uploads, instant search/filter/sort tables, and shareable URL-bookmarked views.
+- **Internal Ops & Approval Consoles** — Incident triage, support desks, expense approvals, feature flags, and audit logs with built-in company SSO and RBAC guards.
+- **Live Business Dashboards** — Executive KPI trackers, revenue bridges, and multi-chart SVG studios (Candlestick, Forecast Fan, Heatmaps, Waterfalls, Scatter, Donut) with selective recomputation and Light/Dark mode.
+- **Interactive Microsites & Calculators** — Pricing configurators, ROI estimators, A/B power simulators, onboarding wizards, and Monte Carlo background jobs streaming live progress over Server-Sent Events (SSE).
+- **Self-Serve Data Portals** — Multipart CSV uploads, instant search/filter/sort tables, clean exports, and shareable URL-bookmarked views without filing engineering tickets.
 - **AI-Assisted Rapid Delivery** — Self-describing runtime manifests (`/_pulse/manifest`) and a built-in stdio MCP server (`pulse mcp`) let developers and AI agents inspect and evolve apps safely.
 
 ---
 
 ## Next Steps
 
-- [Examples Gallery](../examples/gallery.md) — run all six interactive examples locally with `make examples`.
+- [Examples Gallery](../examples/gallery.md) — browse all 24 live apps in one binary (`make gallery`) or launch standalone examples locally.
 - [Internal Tools & Capabilities](building-internal-tools.md) — see how Pulse handles RBAC actions, background SSE tasks, multi-app mounting, and persistence.
 - [Security Hardening](../guide/security.md) — review Pulse's defense-in-depth defaults.

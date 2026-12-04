@@ -1,6 +1,15 @@
-# Internal Tools & Full-Stack Capabilities
+# Internal Tools, Dashboards & Microsites
 
-Interactive dashboards need reactive sliders and charts — but real line-of-business apps and operations consoles also need **mutations, role checks, background jobs, audit trails, and durable state**. Pulse ships all of these as first-class, zero-dependency Go primitives.
+Product, ops, and data teams constantly need **live dashboards, approval consoles, calculators, and interactive microsites** — and real line-of-business apps need more than sliders and charts. They need **safe mutations, role checks, company SSO, background jobs, audit trails, and durable state**. Pulse ships all of these directly in Go so your team can deliver complete tools without spinning up a separate frontend stack or paying per-seat SaaS fees.
+
+---
+
+## From Team Request to Shipped Tool
+
+- **Ops & Support Consoles:** Triage incidents, approve expenses, manage customer tickets, and record transactional audit trails behind RBAC and SSO.
+- **Live Business Dashboards:** Filter metrics, slice cohorts, and render crisp SVG charts that recompute only what changed.
+- **Interactive Microsites & Calculators:** Publish pricing configurators, A/B power simulators, or multi-step onboarding wizards on a bookmarkable URL.
+- **Self-Serve Data Portals:** Let stakeholders upload CSVs, explore tables interactively, and export reports directly from your Go services.
 
 ---
 

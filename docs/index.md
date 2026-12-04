@@ -1,8 +1,19 @@
 # ⚡ Pulse
 
-**Build live, reactive web apps and internal tools entirely in Go — one static binary, zero JavaScript build pipeline, and zero third-party Go dependencies.**
+**Turn Go into live dashboards, internal tools, and interactive microsites.**
 
-Declare typed inputs, compose memoized derived models, and bind server-rendered HTML outputs in idiomatic Go. When a user interacts with your UI, Pulse recalculates only the invalidated dependency subgraph in microseconds and streams surgical HTML fragment updates over standard HTTP via HTMX `hx-swap-oob`.
+Build fast, interactive web apps directly on top of your Go business logic — one static binary, zero JavaScript build pipeline, zero third-party Go dependencies, and zero vendor lock-in.
+
+Internal dashboards, ops consoles, calculators, and microsites shouldn't wait on a separate frontend team, a throwaway API layer, or per-seat tool licenses. With Pulse, the engineers who already own your Go data and services ship interactive web apps directly — with live charts, role-based actions, company SSO, and real-time updates compiled into one self-contained binary.
+
+---
+
+## What Teams Build With Pulse
+
+- **Internal Ops & Approval Consoles** — Incident triage, support desks, expense approvals, and admin workflows with audit logs, company SSO, and role checks built in.
+- **Live Business Dashboards** — KPI trackers, revenue bridges, and interactive charts that respond smoothly as stakeholders slice filters.
+- **Interactive Microsites & Calculators** — Pricing configurators, ROI estimators, experiment simulators, and multi-step onboarding flows on a shareable URL.
+- **Self-Serve Data Portals** — Upload CSVs, filter and inspect live, and export clean reports without filing engineering tickets.
 
 ---
 
@@ -32,7 +43,7 @@ flowchart LR
 
 ## Next Steps
 
-- [Why Pulse?](getting-started/why-pulse.md) — how Pulse replaces split SPA + API complexity with single-binary reactive Go.
+- [Why Pulse?](getting-started/why-pulse.md) — how Pulse lets Go teams ship dashboards, internal tools, and microsites without frontend sprawl or vendor lock-in.
 - [Quick Start](getting-started/quickstart.md) — run the flagship dashboard or scaffold your own app in under 5 minutes.
 - [Internal Tools & Capabilities](getting-started/building-internal-tools.md) — RBAC actions, SSE background tasks, namespaced modules, and durable sessions.
 - [Examples Gallery](examples/gallery.md) — browse all 24 runnable apps in one binary (`make gallery`) or launch standalone examples locally.
