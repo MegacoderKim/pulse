@@ -81,7 +81,8 @@ jobs:
           cp go.mod "$MOD_DIR/${CANDIDATE_VER}.mod"
           printf '{"Version":"%s","Time":"2026-12-04T00:00:00Z"}\n' "$CANDIDATE_VER" > "$MOD_DIR/${CANDIDATE_VER}.info"
           printf '%s\n' "$CANDIDATE_VER" > "$MOD_DIR/list"
-          git archive --format=zip --prefix="github.com/MegacoderKim/pulse@${CANDIDATE_VER}/" HEAD > "$MOD_DIR/${CANDIDATE_VER}.zip"
+          # Exclude nested Go submodules (e.g. adapters/postgres) from the root module zip, matching proxy.golang.org behavior.
+          git archive --format=zip --prefix="github.com/MegacoderKim/pulse@${CANDIDATE_VER}/" HEAD -- ':!adapters/postgres' > "$MOD_DIR/${CANDIDATE_VER}.zip"
 
           (
             DEV_PID=""
@@ -137,3 +138,125 @@ jobs:
 
       - name: Build Docs Strictly
         run: mkdocs build --strict
+
+  postgres-integration:
+    name: PostgreSQL Persistence Integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pulse
+          POSTGRES_PASSWORD: pulse-test-password
+          POSTGRES_DB: pulse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pulse -d pulse"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Vet, Build & Run Real PostgreSQL Integration Tests
+        working-directory: adapters/postgres
+        env:
+          PULSE_TEST_POSTGRES_DSN: postgres://pulse:pulse-test-password@127.0.0.1:5432/pulse?sslmode=disable
+        run: |
+          go vet ./...
+          go test -race -timeout=60s -count=1 -v ./...
+          go build -o /tmp/pulse-incident-console-pg ./cmd/incident-console
+
+      - name: Verify Docker Compose Profiles & Startup Secret Enforcement
+        run: |
+          set -euo pipefail
+          # 1. Default profile MUST resolve cleanly with PULSE_COOKIE_SECRET unset!
+          env -u PULSE_COOKIE_SECRET docker compose config --quiet
+          DEFAULT_SVCS="$(env -u PULSE_COOKIE_SECRET docker compose config --services)"
+          echo "$DEFAULT_SVCS" | grep -qx 'incident-console'
+          if echo "$DEFAULT_SVCS" | grep -qx 'incident-console-pg'; then
+            echo "ERROR: incident-console-pg should not be enabled in default profile"
+            exit 1
+          fi
+
+          # 2. PostgreSQL profile MUST resolve cleanly when PULSE_COOKIE_SECRET is provided!
+          PG_SECRET="$(openssl rand -hex 32)"
+          PG_SVCS="$(PULSE_COOKIE_SECRET="$PG_SECRET" docker compose --profile postgres config --services)"
+          PULSE_COOKIE_SECRET="$PG_SECRET" docker compose --profile postgres config --quiet
+          echo "$PG_SVCS" | grep -qx 'postgres'
+          echo "$PG_SVCS" | grep -qx 'incident-console-pg'
+
+          # 3. Starting the PostgreSQL service binary with PULSE_COOKIE_SECRET unset/empty MUST fail fast!
+          if env -u PULSE_COOKIE_SECRET DATABASE_URL="postgres://pulse:pulse-test-password@127.0.0.1:5432/pulse?sslmode=disable" PULSE_ALLOW_DEMO_AUTH=1 /tmp/pulse-incident-console-pg --addr 127.0.0.1:18086; then
+            echo "ERROR: incident-console-pg unexpectedly started with unset PULSE_COOKIE_SECRET"
+            exit 1
+          fi
+
+      - name: Verify Clean External Consumer Build (No Replace Directives)
+        run: |
+          set -euo pipefail
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          CANDIDATE_VER="v0.5.0"
+          PROXY_DIR="$TMP_DIR/goproxy"
+
+          # 1. Publish root candidate module github.com/MegacoderKim/pulse@v0.5.0
+          ROOT_MOD_DIR="$PROXY_DIR/github.com/!megacoder!kim/pulse/@v"
+          mkdir -p "$ROOT_MOD_DIR"
+          cp go.mod "$ROOT_MOD_DIR/${CANDIDATE_VER}.mod"
+          printf '{"Version":"%s","Time":"2026-12-04T00:00:00Z"}\n' "$CANDIDATE_VER" > "$ROOT_MOD_DIR/${CANDIDATE_VER}.info"
+          printf '%s\n' "$CANDIDATE_VER" > "$ROOT_MOD_DIR/list"
+          git archive --format=zip --prefix="github.com/MegacoderKim/pulse@${CANDIDATE_VER}/" HEAD -- ':!adapters/postgres' > "$ROOT_MOD_DIR/${CANDIDATE_VER}.zip"
+
+          # 2. Publish adapters/postgres@v0.5.0 WITHOUT its local replace directive (as downstream sees it)
+          PG_MOD_DIR="$PROXY_DIR/github.com/!megacoder!kim/pulse/adapters/postgres/@v"
+          mkdir -p "$PG_MOD_DIR"
+          grep -v '^replace ' adapters/postgres/go.mod > "$PG_MOD_DIR/${CANDIDATE_VER}.mod"
+          printf '{"Version":"%s","Time":"2026-12-04T00:00:00Z"}\n' "$CANDIDATE_VER" > "$PG_MOD_DIR/${CANDIDATE_VER}.info"
+          printf '%s\n' "$CANDIDATE_VER" > "$PG_MOD_DIR/list"
+          STAGE_PG="$TMP_DIR/stage-pg/github.com/MegacoderKim/pulse/adapters/postgres@${CANDIDATE_VER}"
+          mkdir -p "$STAGE_PG"
+          cp -R adapters/postgres/. "$STAGE_PG/"
+          cp "$PG_MOD_DIR/${CANDIDATE_VER}.mod" "$STAGE_PG/go.mod"
+          (cd "$TMP_DIR/stage-pg" && find . -type f | sed 's|^\./||' | zip -q -@ "$PG_MOD_DIR/${CANDIDATE_VER}.zip")
+
+          # 3. Build a clean external consumer with ZERO replace directives
+          EXT_DIR="$TMP_DIR/ext-consumer"
+          mkdir -p "$EXT_DIR"
+          cat > "$EXT_DIR/go.mod" <<EOF
+          module example.com/ext-consumer
+
+          go 1.25
+
+          require github.com/MegacoderKim/pulse/adapters/postgres ${CANDIDATE_VER}
+          EOF
+          cat > "$EXT_DIR/main.go" <<'EOF'
+          package main
+
+          import (
+          	"context"
+          	"fmt"
+          	"github.com/MegacoderKim/pulse/adapters/postgres"
+          	"github.com/MegacoderKim/pulse/examples/incident-console/console"
+          )
+
+          func main() {
+          	_ = context.Background()
+          	_ = postgres.OpenIncidentStore
+          	_ = console.BuildApp
+          	fmt.Println("external consumer ok")
+          }
+          EOF
+          (
+            cd "$EXT_DIR"
+            GOPROXY="file://${PROXY_DIR},https://proxy.golang.org,direct" GOSUMDB=off go mod tidy
+            GOPROXY="file://${PROXY_DIR},https://proxy.golang.org,direct" GOSUMDB=off go build -o ext-consumer .
+          )

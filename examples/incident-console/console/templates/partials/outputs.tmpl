@@ -7,13 +7,19 @@
 {{end}}
 
 {{define "incident_table"}}
-<div class="table-container mb-0">
+{{if .LoadError}}
+<div class="notification is-danger is-light is-size-7 mb-0">
+  <p class="mb-2"><strong>Failed to load incidents:</strong> {{.LoadError}}</p>
+  <button type="button" class="button is-small is-danger is-light" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">Retry</button>
+</div>
+{{else}}
+<div class="table-container mb-3">
   <table class="table is-fullwidth is-hoverable is-narrow pulse-table mb-0">
     <thead>
       <tr><th>ID</th><th>Incident</th><th>Region</th><th>Severity</th><th>Status</th><th>Owner</th><th class="has-text-right">Actions</th></tr>
     </thead>
     <tbody>
-      {{range .}}
+      {{range .Items}}
       <tr>
         <td><code>{{.ID}}</code></td>
         <td><strong>{{.Title}}</strong></td>
@@ -32,14 +38,29 @@
     </tbody>
   </table>
 </div>
+<div class="is-flex is-justify-content-space-between is-align-items-center is-size-7 has-text-grey">
+  <span>Showing {{len .Items}} of {{.Total}} incidents · Page {{.Page}} of {{.TotalPages}}</span>
+  <div class="buttons are-small mb-0">
+    <button type="button" class="button is-light" {{if not .HasPrev}}disabled{{end}}
+      hx-post="/_pulse/input/page" hx-vals='{"page":"{{.PrevPage}}"}' hx-swap="none">← Prev</button>
+    <button type="button" class="button is-light" {{if not .HasNext}}disabled{{end}}
+      hx-post="/_pulse/input/page" hx-vals='{"page":"{{.NextPage}}"}' hx-swap="none">Next →</button>
+  </div>
+</div>
+{{end}}
 {{end}}
 
 {{define "audit_feed"}}
-{{if not .}}
-<p class="is-size-7 has-text-grey">No EventBus audit events yet. Acknowledge or resolve an incident to publish an event.</p>
+{{if .LoadError}}
+<div class="notification is-danger is-light is-size-7 mb-0">
+  <p class="mb-2"><strong>Failed to load audit history:</strong> {{.LoadError}}</p>
+  <button type="button" class="button is-small is-danger is-light" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">Retry</button>
+</div>
+{{else if not .Items}}
+<p class="is-size-7 has-text-grey">No committed audit records yet. Acknowledge or resolve an incident to record a transactional entry.</p>
 {{else}}
 <ul>
-  {{range .}}
+  {{range .Items}}
   <li class="is-size-7 mb-2">
     <span class="tag is-light mr-1">{{.Topic}}</span>
     <span>{{.Payload}}</span>

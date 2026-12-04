@@ -82,5 +82,48 @@ services:
       - "8000:8000"
     command: ["serve", "--dev-addr=0.0.0.0:8000"]
 
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulse-dev-password
+      POSTGRES_DB: pulse
+    volumes:
+      - pulse-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  incident-console-pg:
+    build:
+      context: .
+      dockerfile: adapters/postgres/Dockerfile
+    profiles: ["postgres"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://pulse:pulse-dev-password@postgres:5432/pulse?sslmode=disable
+      # Required deployment-specific signing key (generate via: openssl rand -hex 32).
+      # Kept optional in Compose interpolation so the default profile runs without
+      # PostgreSQL configuration; incident-console-pg rejects empty/weak values on startup.
+      PULSE_COOKIE_SECRET: "${PULSE_COOKIE_SECRET:-}"
+      # Local loopback demo only: do NOT enable PULSE_ALLOW_DEMO_AUTH in shared deployments.
+      PULSE_ALLOW_DEMO_AUTH: "1"
+      PULSE_ALLOW_NON_LOOPBACK_DEMO: "1"
+      PULSE_DATA_DIR: /data/sessions
+    ports:
+      # Bound strictly to host loopback by default so demo auth is never exposed on LAN/public interfaces.
+      - "127.0.0.1:8086:8083"
+    volumes:
+      - pulse-pg-sessions:/data/sessions
+    restart: unless-stopped
+
 volumes:
   pulse-sessions:
+  pulse-pgdata:
+  pulse-pg-sessions:

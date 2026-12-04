@@ -42,6 +42,11 @@ type Config struct {
 	EventBus          events.Bus
 	Telemetry         telemetry.Observer
 	Authenticator     Authenticator
+	// RequireAuth rejects anonymous requests (PrincipalFromContext(ctx) == nil)
+	// with HTTP 401 Unauthorized across all application data, input, action,
+	// manifest, metrics, and custom routes while keeping /healthz and static
+	// /_pulse/assets/ reachable for health probes and static asset loading.
+	RequireAuth       bool
 	SecurityHeaders   *security.HeadersConfig
 	RateLimiter       *security.RateLimiter
 	OpsRole           string
@@ -412,6 +417,11 @@ func (a *App) RotateSession(w http.ResponseWriter, r *http.Request) (string, err
 // resolveSession loads or creates a session snapshot, enforces Principal
 // ownership & fixation rotation, and returns a bounded-cache Runtime.
 func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, error) {
+	rt, _, err := a.resolveSessionState(w, r)
+	return rt, err
+}
+
+func (a *App) resolveSessionState(w http.ResponseWriter, r *http.Request) (*Runtime, bool, error) {
 	ctx := r.Context()
 	principal := PrincipalFromContext(ctx)
 	curPID := principalID(principal)
@@ -422,7 +432,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 	if err == nil && sid != "" {
 		snap, err = a.cfg.SessionStore.Load(ctx, sid)
 		if err != nil && !errors.Is(err, session.ErrNotFound) {
-			return nil, err
+			return nil, false, err
 		}
 		if snap != nil {
 			switch {
@@ -436,7 +446,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 				// Anonymous -> authenticated transition: rotate session ID to defeat fixation.
 				newID, rotErr := session.NewID()
 				if rotErr != nil {
-					return nil, rotErr
+					return nil, false, rotErr
 				}
 				_ = a.cfg.SessionStore.Delete(ctx, sid)
 				a.rtMu.Lock()
@@ -445,7 +455,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 				snap.ID = newID
 				snap.PrincipalID = curPID
 				if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
-					return nil, err
+					return nil, false, err
 				}
 				a.cfg.CookieCodec.WriteForRequest(w, r, snap.ID)
 			}
@@ -455,7 +465,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 	if snap == nil {
 		newID, err := session.NewID()
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		defaults := make(map[string]any, len(a.inputs))
 		for name, spec := range a.inputs {
@@ -467,7 +477,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 			Values:      defaults,
 		}
 		if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		a.cfg.CookieCodec.WriteForRequest(w, r, snap.ID)
 	}
@@ -478,7 +488,7 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 		entry.lastUsed = now
 		rt := entry.rt
 		a.rtMu.Unlock()
-		return rt, nil
+		return rt, true, nil
 	}
 	a.evictRuntimesLocked(now)
 	a.rtMu.Unlock()
@@ -491,11 +501,11 @@ func (a *App) resolveSession(w http.ResponseWriter, r *http.Request) (*Runtime, 
 	defer a.rtMu.Unlock()
 	if entry, ok := a.runtimes[snap.ID]; ok {
 		entry.lastUsed = now
-		return entry.rt, nil
+		return entry.rt, true, nil
 	}
 	a.evictRuntimesLocked(now)
 	a.runtimes[snap.ID] = &cachedRuntime{rt: rt, lastUsed: now}
-	return rt, nil
+	return rt, false, nil
 }
 
 // evictRuntimesLocked enforces RuntimeIdleTTL and MaxActiveRuntimes LRU cap
@@ -533,44 +543,55 @@ func (a *App) evictRuntimesLocked(now time.Time) {
 func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()
 
+	guard := func(h http.Handler) http.Handler {
+		if a.cfg.RequireAuth {
+			return RequireAuthenticated(h)
+		}
+		return h
+	}
+
 	// Embedded Pulse static assets (htmx.min.js, bulma.min.css, pulse.css, pulse.js).
 	mux.Handle("GET /_pulse/assets/", http.StripPrefix("/_pulse/assets/", assets.Handler(a.cfg.DevMode)))
 
-	// Operational health endpoint.
+	// Operational health endpoint (intentionally reachable for liveness/readiness probes).
 	mux.HandleFunc("GET /healthz", a.handleHealth)
 
-	// Optional Prometheus metrics endpoint (gated by OpsRole when configured).
+	// Optional Prometheus metrics endpoint (gated by OpsRole and/or RequireAuth).
 	if a.cfg.Telemetry != nil {
 		var metricsH http.Handler = a.cfg.Telemetry.MetricsHandler()
 		if a.cfg.OpsRole != "" {
 			metricsH = RequireRole(a.cfg.OpsRole, metricsH)
+		} else {
+			metricsH = guard(metricsH)
 		}
 		mux.Handle("GET /metrics", metricsH)
 	}
 
-	// Optional machine-readable AppManifest endpoint (gated by OpsRole when configured).
+	// Optional machine-readable AppManifest endpoint (gated by OpsRole and/or RequireAuth).
 	if a.cfg.EnableManifest {
 		var manifestH http.Handler = http.HandlerFunc(a.handleManifest)
 		if a.cfg.OpsRole != "" {
 			manifestH = RequireRole(a.cfg.OpsRole, manifestH)
+		} else {
+			manifestH = guard(manifestH)
 		}
 		mux.Handle("GET /_pulse/manifest", manifestH)
 	}
 
 	// Dev-mode live-reload SSE stream (reconnects when pulse dev restarts the server).
 	if a.cfg.DevMode {
-		mux.HandleFunc("GET /_pulse/dev/reload", a.handleDevReload)
+		mux.Handle("GET /_pulse/dev/reload", guard(http.HandlerFunc(a.handleDevReload)))
 	}
 
 	// Reactive HTMX input & action endpoints.
-	mux.HandleFunc("POST /_pulse/input/{name}", a.handleSingleInput)
-	mux.HandleFunc("POST /_pulse/inputs", a.handleBatchInputs)
-	mux.HandleFunc("POST /_pulse/action/{name}", a.handleAction)
-	mux.HandleFunc("POST /_pulse/reset", a.handleReset)
+	mux.Handle("POST /_pulse/input/{name}", guard(http.HandlerFunc(a.handleSingleInput)))
+	mux.Handle("POST /_pulse/inputs", guard(http.HandlerFunc(a.handleBatchInputs)))
+	mux.Handle("POST /_pulse/action/{name}", guard(http.HandlerFunc(a.handleAction)))
+	mux.Handle("POST /_pulse/reset", guard(http.HandlerFunc(a.handleReset)))
 
 	// Main application page + fallback to custom routes.
-	mux.HandleFunc("GET /{$}", a.handleIndex)
-	mux.Handle("/", a.customMux)
+	mux.Handle("GET /{$}", guard(http.HandlerFunc(a.handleIndex)))
+	mux.Handle("/", guard(a.customMux))
 
 	// Protect state-changing requests with Go stdlib CrossOriginProtection.
 	csrf := http.NewCrossOriginProtection()
@@ -593,13 +614,19 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), a.cfg.RequestTimeout)
 	defer cancel()
 
-	rt, err := a.resolveSession(w, r.WithContext(ctx))
+	rt, reused, err := a.resolveSessionState(w, r.WithContext(ctx))
 	if err != nil {
 		a.writeServerError(w, r, err)
 		return
 	}
 
 	rt.mu.Lock()
+	// Full-page reloads on an existing cached session invalidate memoized outputs
+	// so external data stores (such as PostgreSQL) are re-read cleanly instead of
+	// serving stale cached fragments.
+	if reused {
+		rt.Graph.InvalidateAll()
+	}
 	// Optional URL query-string bookmarking hydration (GET /?rate=3.5&horizon=40).
 	if a.cfg.BookmarkURL && len(r.URL.Query()) > 0 {
 		q := r.URL.Query()

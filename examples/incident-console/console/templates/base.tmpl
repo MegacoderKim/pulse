@@ -19,6 +19,7 @@
       </div>
       <div class="navbar-menu is-active">
         <div class="navbar-end">
+          {{if allowDemoAuth}}
           <div class="navbar-item">
             <form id="demo-role-form" method="post" action="/demo-role" class="is-flex is-align-items-center" style="gap:0.4rem;">
               <span class="is-size-7 has-text-grey">Demo Role:</span>
@@ -31,6 +32,9 @@
               </div>
             </form>
           </div>
+          {{else if .Principal}}
+          <div class="navbar-item"><span class="tag is-light">{{.Principal.Name}}</span></div>
+          {{end}}
           <div class="navbar-item"><button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button></div>
           <div class="navbar-item"><a class="button is-small is-light" href="/metrics" target="_blank">/metrics</a></div>
           <div class="navbar-item"><a class="button is-small is-light" href="/_pulse/manifest" target="_blank">Manifest</a></div>
@@ -44,6 +48,7 @@
       {{template "content" .}}
     </div>
   </main>
+  {{if allowDemoAuth}}
   <script nonce="{{.CSPNonce}}">
     (function() {
       var sel = document.getElementById("demo-role-select");
@@ -52,5 +57,6 @@
       }
     })();
   </script>
+  {{end}}
 </body>
 </html>{{end}}

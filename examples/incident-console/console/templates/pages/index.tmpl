@@ -4,20 +4,23 @@
     <div class="pulse-card mb-4">
       <div class="pulse-card-header">
         <span class="pulse-card-title">Active Incidents (Role-Guarded Actions)</span>
-        <div class="select is-small">
-          <select name="severity" hx-post="/_pulse/input/severity" hx-trigger="change" hx-swap="none">
-            <option value="all" {{if eq .Inputs.severity "all"}}selected{{end}}>All Severities</option>
-            <option value="SEV-1" {{if eq .Inputs.severity "SEV-1"}}selected{{end}}>SEV-1</option>
-            <option value="SEV-2" {{if eq .Inputs.severity "SEV-2"}}selected{{end}}>SEV-2</option>
-            <option value="SEV-3" {{if eq .Inputs.severity "SEV-3"}}selected{{end}}>SEV-3</option>
-          </select>
+        <div class="is-flex is-align-items-center" style="gap:0.5rem;">
+          <button type="button" class="button is-small is-light" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">↻ Refresh</button>
+          <div class="select is-small">
+            <select name="severity" hx-post="/_pulse/input/severity" hx-trigger="change" hx-swap="none">
+              <option value="all" {{if eq .Inputs.severity "all"}}selected{{end}}>All Severities</option>
+              <option value="SEV-1" {{if eq .Inputs.severity "SEV-1"}}selected{{end}}>SEV-1</option>
+              <option value="SEV-2" {{if eq .Inputs.severity "SEV-2"}}selected{{end}}>SEV-2</option>
+              <option value="SEV-3" {{if eq .Inputs.severity "SEV-3"}}selected{{end}}>SEV-3</option>
+            </select>
+          </div>
         </div>
       </div>
       <div id="incident_table">{{template "incident_table" .Outputs.incident_table}}</div>
     </div>
 
     <div class="pulse-card">
-      <div class="pulse-card-header"><span class="pulse-card-title">Live EventBus Audit Feed</span></div>
+      <div class="pulse-card-header"><span class="pulse-card-title">Committed Audit History</span></div>
       <div id="audit_feed">{{template "audit_feed" .Outputs.audit_feed}}</div>
     </div>
   </div>
