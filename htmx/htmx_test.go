@@ -155,3 +155,23 @@ func TestSafeRedirectOpenRedirectDefense(t *testing.T) {
 		}
 	}
 }
+
+func TestWrapOOBEscapesHTMLAttributesAndSanitizesTag(t *testing.T) {
+	// Ordinary punctuation and attribute-breakout payloads must stay encoded inside a single attribute.
+	got := htmx.WrapOOB("div", `field" hx-on:click="alert(1)'<&>`, `innerHTML" data-evil="1`, `<p>err</p>`)
+	want := `<div id="field&#34; hx-on:click=&#34;alert(1)&#39;&lt;&amp;&gt;" hx-swap-oob="innerHTML&#34; data-evil=&#34;1"><p>err</p></div>`
+	if got != want {
+		t.Fatalf("WrapOOB escaping mismatch:\ngot:  %s\nwant: %s", got, want)
+	}
+	if strings.Contains(got, `\"`) {
+		t.Fatalf("WrapOOB must not use Go backslash quoting in HTML attributes: %s", got)
+	}
+
+	// Invalid tag names must fall back safely to div.
+	for _, badTag := range []string{"div onclick=alert(1)", "<script>", "123", "span/evil"} {
+		oob := htmx.WrapOOB(badTag, "panel", "innerHTML", "ok")
+		if !strings.HasPrefix(oob, `<div id="panel"`) || !strings.HasSuffix(oob, `</div>`) {
+			t.Fatalf("WrapOOB(%q, ...) did not fall back to div: %s", badTag, oob)
+		}
+	}
+}

@@ -820,10 +820,10 @@ func (a *App) handleSingleInput(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := r.ParseForm(); err != nil {
 		if isMaxBytesErr(err) {
-			htmx.WriteHTML(w, http.StatusRequestEntityTooLarge, renderFieldError(name, "Payload exceeds size limit"))
+			htmx.WriteHTML(w, http.StatusRequestEntityTooLarge, a.renderInputError(name, "Payload exceeds size limit"))
 			return
 		}
-		htmx.WriteValidationError(w, renderFieldError(name, "Malformed form payload"))
+		htmx.WriteValidationError(w, a.renderInputError(name, "Malformed form payload"))
 		return
 	}
 	rawVal := r.FormValue(name)
@@ -840,10 +840,10 @@ func (a *App) handleBatchInputs(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := r.ParseForm(); err != nil {
 		if isMaxBytesErr(err) {
-			htmx.WriteHTML(w, http.StatusRequestEntityTooLarge, renderFieldError("form", "Payload exceeds size limit"))
+			htmx.WriteHTML(w, http.StatusRequestEntityTooLarge, renderGlobalValidationError([]string{"Payload exceeds size limit"}))
 			return
 		}
-		htmx.WriteValidationError(w, renderFieldError("form", "Malformed form payload"))
+		htmx.WriteValidationError(w, renderGlobalValidationError([]string{"Malformed form payload"}))
 		return
 	}
 	updates := make(map[string]string, len(r.Form))
@@ -884,8 +884,16 @@ func (a *App) applyInputMap(w http.ResponseWriter, r *http.Request, rawUpdates m
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		var unknownMsgs []string
 		for _, k := range keys {
-			buf.Write(renderFieldError(k, validationErrors[k]))
+			if _, known := a.inputs[k]; known {
+				buf.Write(renderFieldError(k, validationErrors[k]))
+			} else {
+				unknownMsgs = append(unknownMsgs, validationErrors[k])
+			}
+		}
+		if len(unknownMsgs) > 0 {
+			buf.Write(renderGlobalValidationError(unknownMsgs))
 		}
 		htmx.WriteValidationError(w, buf.Bytes())
 		return
@@ -1118,9 +1126,24 @@ func (a *App) writeServerError(w http.ResponseWriter, r *http.Request, err error
 	htmx.WriteHTML(w, http.StatusInternalServerError, []byte(body))
 }
 
+func (a *App) renderInputError(inputName, message string) []byte {
+	if _, known := a.inputs[inputName]; known {
+		return renderFieldError(inputName, message)
+	}
+	return renderGlobalValidationError([]string{message})
+}
+
 func renderFieldError(inputName, message string) []byte {
 	inner := fmt.Sprintf(`<p class="pulse-field-error">%s</p>`, html.EscapeString(message))
 	return []byte(htmx.WrapOOB("div", "error-"+inputName, "innerHTML", inner))
+}
+
+func renderGlobalValidationError(messages []string) []byte {
+	var inner strings.Builder
+	for _, msg := range messages {
+		fmt.Fprintf(&inner, `<p class="pulse-field-error">%s</p>`, html.EscapeString(msg))
+	}
+	return []byte(htmx.WrapOOB("div", "pulse-global-error", "innerHTML", inner.String()))
 }
 
 func isMaxBytesErr(err error) bool {
