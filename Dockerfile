@@ -14,7 +14,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/pulse-app "${APP}"
 
 # Stage 2: Minimal non-root runtime image (~20MB total)
-FROM alpine:3.21
+FROM alpine:3.24
 
 RUN apk add --no-cache ca-certificates wget \
     && addgroup -S pulse && adduser -S -G pulse pulse \
