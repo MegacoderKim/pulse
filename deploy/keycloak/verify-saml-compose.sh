@@ -336,10 +336,14 @@ if "/realms/pulse/" in cur_url:
     review_form = next((f for f in parser.forms if f["method"] == "post"), None)
     assert review_form is not None, f"stuck on Keycloak page {cur_url}"
     profile = dict(review_form["inputs"])
-    profile.setdefault("email", "alice@corp.example")
-    profile.setdefault("firstName", "Alice")
-    profile.setdefault("lastName", "Ops")
-    profile.setdefault("username", "alice@corp.example")
+    for k, v in (
+        ("email", "alice@corp.example"),
+        ("firstName", "Alice"),
+        ("lastName", "Ops"),
+        ("username", "alice@corp.example"),
+    ):
+        if not profile.get(k):
+            profile[k] = v
     st, cur_url, html = fetch(urllib.parse.urljoin(cur_url, review_form["action"]), data=profile)
 
 # 5. Should now be back on Incident Console / with authenticated operator session!
