@@ -8,19 +8,74 @@
 
 **Build live, reactive web apps and internal tools entirely in Go — one static binary, zero JavaScript build pipeline, and zero third-party Go dependencies.**
 
-Declare typed inputs, compose memoized derived models, and bind server-rendered HTML outputs directly in idiomatic Go. When a user moves a slider, filters a table, or triggers a role-guarded action, Pulse recalculates **only the invalidated dependency subgraph** in microseconds and streams surgical HTML fragment updates over standard HTTP using HTMX `hx-swap-oob`.
+Declare typed inputs, compose memoized derived models, and bind server-rendered HTML outputs directly in idiomatic Go. When an operator filters a table or triggers a role-guarded action, Pulse recalculates **only the invalidated dependency subgraph** in microseconds and streams surgical HTML fragment updates over standard HTTP using HTMX `hx-swap-oob`.
 
 📖 **Documentation:** [https://megacoderkim.github.io/pulse/](https://megacoderkim.github.io/pulse/)
 
 ---
 
+## Walkthrough: Run the Deployable Incident Ops Console
+
+Go from a fresh checkout to a running, role-guarded internal operations console in under a minute — then connect it to PostgreSQL, company OIDC sign-in, and a single HTTPS VM with zero rewrite.
+
+### 1. Start the Console
+
+```bash
+git clone https://github.com/MegacoderKim/pulse.git
+cd pulse
+go run ./examples/incident-console --dev
+```
+
+Open **`http://127.0.0.1:8083`**. The local development binary binds loopback by default and mounts an explicit demo role switcher (`viewer`, `operator`, `admin`) so you can exercise every RBAC guard immediately. In shared deployments (`adapters/postgres/cmd/incident-console`), the demo switcher is disabled and users authenticate via [OIDC login](docs/guide/oidc-auth.md).
+
+### 2. Sign In & Verify Role Enforcement
+
+- Switch to **`viewer (read-only)`** (or sign in via `/auth/login` with a group mapped to `viewer`) and click **Ack** on `INC-101` — Pulse rejects the action with **HTTP `403 Forbidden`** and renders a toast inside `#pulse-toast`.
+- Switch to **`operator (can ack)`** (or sign in via `/auth/login` with a group mapped to `operator`) so you are authorized to acknowledge incidents.
+
+### 3. Filter Incidents (`SEV-1`)
+
+Select **`SEV-1`** in the severity dropdown (`POST /_pulse/input/severity`):
+
+- Pulse updates only the `severity` reactive signal in your session's DAG.
+- Only **`#incident_table`** (`<div id="incident_table" hx-swap-oob="innerHTML">`) is recomputed and streamed back — showing only `SEV-1` incidents (`INC-101`, `INC-104`).
+- **`#audit_feed`**, **`#us_east__budget`**, and **`#eu_west__budget`** have zero dependency on `severity`, so Pulse skips re-evaluating and re-rendering them completely.
+
+### 4. Acknowledge an Incident & See Which HTML Fragments Update
+
+Click **Ack** on **`INC-101`** (`POST /_pulse/action/ack_incident`):
+
+1. Pulse verifies your `Principal` carries the `operator` role, atomically updates `INC-101` (`status: open → acked`, `owner: <your name>`) **and** records an `incident.acked` audit row in one transaction, and calls `ac.Refresh("incident_table", "audit_feed")`.
+2. In a single HTTP `200` response, Pulse streams back **exactly three surgical out-of-band HTML fragments** (leaving the rest of the page and both SLA widgets untouched):
+
+```html
+<!-- 1. Updated incident row: INC-101 now shows status "acked" and your operator name -->
+<div id="incident_table" hx-swap-oob="innerHTML">...</div>
+
+<!-- 2. Prepended committed audit entry: [incident.acked] <operator> acknowledged INC-101 -->
+<div id="audit_feed" hx-swap-oob="innerHTML">...</div>
+
+<!-- 3. Confirmation banner -->
+<div id="pulse-toast" hx-swap-oob="innerHTML">Acknowledged INC-101</div>
+```
+
+3. Open a second browser session and click **↻ Refresh** (`POST /_pulse/action/refresh_incidents`) — the second operator immediately sees the new owner, status, and audit entry while preserving their own selected severity filter.
+
+### Deploy It to Production
+
+- **PostgreSQL persistence (transactional incidents + audit log):** [docs/guide/postgres-persistence.md](docs/guide/postgres-persistence.md) (`adapters/postgres`)
+- **Company OIDC login & explicit role mapping (`viewer` / `operator` / `admin`):** [docs/guide/oidc-auth.md](docs/guide/oidc-auth.md) (`auth/oidc`)
+- **Single-VM HTTPS deployment (Hetzner + Docker Compose + Caddy):** [docs/guide/docker-deployment.md](docs/guide/docker-deployment.md)
+
+---
+
 ## Highlights
 
-- **Zero external Go dependencies** — 100% Go 1.25+ stdlib (`net/http`, `html/template`, `embed.FS`, `log/slog`, `http.CrossOriginProtection`).
+- **Zero external Go dependencies** — root `go.mod` is 100% Go 1.25+ stdlib (`net/http`, `html/template`, `embed.FS`, `log/slog`, `http.CrossOriginProtection`, `crypto/rsa`, `crypto/ecdsa`). Optional database drivers live in isolated submodules (`adapters/postgres`).
 - **Glitch-free, race-checked reactive kernel (`reactive/`)** — explicit `*reactive.ReadCtx` dependency tracking, `2.6 µs/op` diamond recomputes, cycle detection, atomic `Batch`, non-blocking `Task[T]`, and server-rendered DAG `Graph.SVG()`.
-- **Reactive Graph → HTMX OOB bridge (`app/`)** — unified `POST /_pulse/input/{name}` & `POST /_pulse/action/{name}` endpoints, HTTP `422` field validation, RBAC role guards, namespaced modules, and URL query bookmarking.
-- **Full RFC-001 infrastructure ports** — `events.Bus`, `sse.Broker` live streaming, durable `session.FileStore` + TTL `MemoryStore`, and Prometheus `/metrics` telemetry.
-- **AI- & developer-legible introspection (`agent/` + `pulse mcp`)** — automatic `AppManifest`, Mermaid DAG, `pulse inspect`, and a built-in zero-dependency stdio MCP server.
+- **Reactive Graph → HTMX OOB bridge (`app/`)** — unified `POST /_pulse/input/{name}` & `POST /_pulse/action/{name}` endpoints, HTTP `422` field validation, RBAC role guards, `RequireAuth`, namespaced modules, and URL query bookmarking.
+- **Built-in OIDC + infrastructure ports** — zero-dependency PKCE S256 / JWKS `auth/oidc`, `events.Bus`, `sse.Broker` live streaming, durable `session.FileStore` + TTL `MemoryStore`, and Prometheus `/metrics` telemetry.
+- **Zero-I/O AI- & developer-legible introspection (`agent/` + `pulse mcp`)** — automatic `AppManifest`, Mermaid DAG, `pulse inspect` free of DB/HTTP queries, and a built-in stdio MCP server.
 - **Browserless deterministic testing (`app.NewTestSession`)** — test reactive transitions and rendered HTML fragments in milliseconds without launching a browser.
 
 ---
@@ -54,41 +109,7 @@ a.OnSession(func(rt *app.Runtime) {
 
 ---
 
-## Run All 6 Examples Locally (No Docker)
-
-```bash
-git clone https://github.com/MegacoderKim/pulse.git
-cd pulse
-
-# Launch all 6 examples at once (Ctrl-C stops all of them cleanly)
-make examples
-# or directly: ./scripts/run-examples.sh
-```
-
-| # | Example | Local URL | Capabilities Showcased |
-|---:|---|---|---|
-| 1 | **Population Projection** | `http://localhost:8080` | Memoized SVG chart, 8 selective OOB outputs, dark mode, live trace & DAG SVG |
-| 2 | **SSE Background Task Runner** | `http://localhost:8081` | Non-blocking `reactive.Task[T]` Monte Carlo simulation + live SSE progress |
-| 3 | **CSV Data Explorer** | `http://localhost:8082` | Multipart CSV upload Action, live filter/sort table, category bars |
-| 4 | **Incident Ops Console** | `http://localhost:8083` | Role-guarded RBAC Actions, `events.Bus` audit log, `app.Namespace` SLA cards |
-| 5 | **Multi-App Suite** | `http://localhost:8084` | `/pricing/` & `/capacity/` multi-mount, durable `FileStore`, URL bookmarks, `/metrics` |
-| 6 | **Charts Studio** | `http://localhost:8085` | 6 complex SVG charts (Candlestick+SMA+Volume, Forecast Fan, 7×24 Heatmap, OLS Bubble Scatter, Waterfall, Donut) + Dark Mode |
-
-Or run a single example directly:
-
-```bash
-go run ./examples/population --dev
-```
-
-Or run everything with Docker:
-
-```bash
-docker compose up --build
-```
-
----
-
-## Install CLI & Inspect Any Running App
+## Scaffold a New App & Deploy to a Single VM
 
 ```bash
 go install github.com/MegacoderKim/pulse/cmd/pulse@latest
@@ -98,10 +119,32 @@ cd my-dashboard
 go mod tidy
 pulse dev --addr :8080
 
-# In a second terminal:
+# Inspect the reactive DAG in a second terminal (zero DB/HTTP queries):
 pulse inspect --url http://localhost:8080 --format mermaid
 pulse mcp --url http://localhost:8080
 ```
+
+Every `pulse new` project also includes a production `Dockerfile`, `docker-compose.yml`, `Caddyfile`, and `.env.example` ready for [single-VM HTTPS deployment](docs/guide/docker-deployment.md).
+
+---
+
+## Run All 6 Examples Locally
+
+```bash
+# Launch all 6 examples at once (Ctrl-C stops all of them cleanly)
+make examples
+# or with Docker:
+docker compose up --build
+```
+
+| # | Example | Local URL | Capabilities Showcased |
+|---:|---|---|---|
+| 1 | **Incident Ops Console** | `http://127.0.0.1:8083` | Role-guarded RBAC Actions, transactional PostgreSQL/memory store, OIDC auth, namespaced SLA cards |
+| 2 | **Population Projection** | `http://localhost:8080` | Memoized SVG chart, 8 selective OOB outputs, dark mode, live trace & DAG SVG |
+| 3 | **SSE Background Task Runner** | `http://localhost:8081` | Non-blocking `reactive.Task[T]` Monte Carlo simulation + live SSE progress |
+| 4 | **CSV Data Explorer** | `http://localhost:8082` | Multipart CSV upload Action, live filter/sort table, category bars |
+| 5 | **Multi-App Suite** | `http://localhost:8084` | `/pricing/` & `/capacity/` multi-mount, durable `FileStore`, URL bookmarks, `/metrics` |
+| 6 | **Charts Studio** | `http://localhost:8085` | 6 complex SVG charts (Candlestick+SMA+Volume, Forecast Fan, 7×24 Heatmap, OLS Bubble Scatter, Waterfall, Donut) + Dark Mode |
 
 ---
 
