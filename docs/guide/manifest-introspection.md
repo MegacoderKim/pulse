@@ -10,7 +10,7 @@ By default, `App.Manifest(ctx)`, `GET /_pulse/manifest`, and `pulse inspect` **n
 
 ### Separating Structural Registration from Live Initialization
 
-Declare your inputs, computed nodes, and outputs structurally at `Mount` time via `a.RegisterInputs`, `a.RegisterComputed`, and `a.RegisterOutputs`. When structural declarations are present, cold `App.Manifest` and `pulse inspect` calls build the complete graph **without invoking any `OnSession` or `OnSessionInit` hooks**:
+Declare your inputs, computed nodes, and outputs structurally at `Mount` time via `a.RegisterInputs`, `a.RegisterComputed`, and `a.RegisterOutputs`, and place live connector setup and output bindings in `a.OnSessionInit`. `App.Manifest` and `pulse inspect` **never invoke `OnSessionInit` hooks**, and structural modules compose seamlessly alongside legacy `OnSession` modules in the same app:
 
 ```go
 func (m *IncidentModule) Mount(a *app.App) error {
@@ -20,12 +20,9 @@ func (m *IncidentModule) Mount(a *app.App) error {
         app.OutputDef{ID: "audit_feed", Template: "audit_feed"},
     )
 
-    // Live connector/session setup only runs for real user sessions (never during inspection).
+    // Live connector/session setup & output wiring only run for real user sessions (never during inspection).
     a.OnSessionInit(func(rt *app.Runtime) {
         m.connector.WarmSession(rt.SessionID)
-    })
-
-    a.OnSession(func(rt *app.Runtime) {
         sev := app.Bind(rt, InputSeverity)
         rt.Output("incident_table", "incident_table", func(r *reactive.ReadCtx) (any, error) {
             return m.store.List(r, sev.Get(r))
@@ -34,6 +31,8 @@ func (m *IncidentModule) Mount(a *app.App) error {
     return nil
 }
 ```
+
+> **Note for legacy `OnSession` hooks:** Output callbacks (`rt.Output`) never evaluate during inspection by default, **however** legacy `a.OnSession` hooks still execute during manifest discovery (with `rt.Inspecting() == true`) so modules that haven't adopted `RegisterOutputs` keep showing up in `AppManifest`. Do not perform database or network I/O directly inside an `OnSession` hook body—move live initialization into `a.OnSessionInit` (preferred) or guard it with `if !rt.Inspecting()`.
 
 For multi-hop graphs with intermediate `reactive.Computed` nodes, `a.RegisterComputed` (or `rt.Graph.Link` + `app.WithDeps`) supports forward references regardless of declaration order:
 

@@ -190,8 +190,8 @@ func TestManifestIsInspectingGuardWhenPureEvalOptedIn(t *testing.T) {
 }
 
 func TestColdManifestSkipsSessionHooksAndConnectorInit(t *testing.T) {
-	var onSessionHookRuns atomic.Int64
 	var onSessionInitRuns atomic.Int64
+	var connectorQueries atomic.Int64
 
 	fsys := fstest.MapFS{
 		"base.tmpl":         &fstest.MapFile{Data: []byte(`{{define "base"}}{{template "content" .}}{{end}}`)},
@@ -212,7 +212,7 @@ func TestColdManifestSkipsSessionHooksAndConnectorInit(t *testing.T) {
 	})
 	defer a.Close()
 
-	// Structural registration separated cleanly from live session hooks.
+	// Structural registration separated cleanly from live session wiring & connector init.
 	a.RegisterInputs(inSev)
 	a.RegisterComputed("filtered_rows", "severity")
 	a.RegisterOutputs(app.OutputDef{
@@ -221,24 +221,25 @@ func TestColdManifestSkipsSessionHooksAndConnectorInit(t *testing.T) {
 		Deps:     []string{"filtered_rows"},
 	})
 
-	a.OnSession(func(rt *app.Runtime) {
-		onSessionHookRuns.Add(1)
-		sev := app.Bind(rt, inSev)
-		rt.Output("incidents", "tbl", func(r *reactive.ReadCtx) (any, error) {
-			return sev.Get(r), nil
-		})
-	})
 	a.OnSessionInit(func(rt *app.Runtime) {
 		onSessionInitRuns.Add(1)
+		sev := app.Bind(rt, inSev)
+		filtered := reactive.NewComputed(rt.Graph, "filtered_rows", func(r *reactive.ReadCtx) (string, error) {
+			connectorQueries.Add(1)
+			return "rows:" + sev.Get(r), nil
+		})
+		rt.Output("incidents", "tbl", func(r *reactive.ReadCtx) (any, error) {
+			return filtered.Get(r)
+		})
 	})
 
-	// Cold manifest via App.Manifest and HTTP GET /_pulse/manifest must NOT invoke either hook!
+	// Cold manifest via App.Manifest and HTTP GET /_pulse/manifest must NOT invoke OnSessionInit or connectors!
 	m := a.Manifest(context.Background())
-	if onSessionHookRuns.Load() != 0 {
-		t.Fatalf("cold App.Manifest invoked OnSession %d times, want 0", onSessionHookRuns.Load())
-	}
 	if onSessionInitRuns.Load() != 0 {
 		t.Fatalf("cold App.Manifest invoked OnSessionInit %d times, want 0", onSessionInitRuns.Load())
+	}
+	if connectorQueries.Load() != 0 {
+		t.Fatalf("cold App.Manifest executed %d connector queries, want 0", connectorQueries.Load())
 	}
 	if len(m.Outputs) != 1 || !slices.Contains(m.Outputs[0].Deps, "filtered_rows") {
 		t.Fatalf("expected structural output deps [filtered_rows], got %+v", m.Outputs)
@@ -252,18 +253,159 @@ func TestColdManifestSkipsSessionHooksAndConnectorInit(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /_pulse/manifest = %d", rec.Code)
 	}
-	if onSessionHookRuns.Load() != 0 || onSessionInitRuns.Load() != 0 {
-		t.Fatalf("HTTP /_pulse/manifest invoked hooks: OnSession=%d OnSessionInit=%d", onSessionHookRuns.Load(), onSessionInitRuns.Load())
+	if onSessionInitRuns.Load() != 0 || connectorQueries.Load() != 0 {
+		t.Fatalf("HTTP /_pulse/manifest invoked live init/queries: OnSessionInit=%d queries=%d", onSessionInitRuns.Load(), connectorQueries.Load())
 	}
 
-	// Real user session GET / runs both OnSession and OnSessionInit once.
+	// Real user session GET / runs OnSessionInit and evaluates the output once.
 	liveRec := httptest.NewRecorder()
 	a.Handler().ServeHTTP(liveRec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if liveRec.Code != http.StatusOK {
 		t.Fatalf("GET / = %d", liveRec.Code)
 	}
-	if onSessionHookRuns.Load() != 1 || onSessionInitRuns.Load() != 1 {
-		t.Fatalf("live GET / expected OnSession=1 OnSessionInit=1, got %d/%d", onSessionHookRuns.Load(), onSessionInitRuns.Load())
+	if onSessionInitRuns.Load() != 1 || connectorQueries.Load() != 1 {
+		t.Fatalf("live GET / expected OnSessionInit=1 queries=1, got %d/%d", onSessionInitRuns.Load(), connectorQueries.Load())
+	}
+
+	// Post-warmup /_pulse/manifest triggers zero additional OnSessionInit or connector queries.
+	rec2 := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/_pulse/manifest", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("second GET /_pulse/manifest = %d", rec2.Code)
+	}
+	if onSessionInitRuns.Load() != 1 || connectorQueries.Load() != 1 {
+		t.Fatalf("post-warmup /_pulse/manifest triggered extra work: OnSessionInit=%d queries=%d", onSessionInitRuns.Load(), connectorQueries.Load())
+	}
+}
+
+func TestManifestComposesDeclaredAndLegacyModules(t *testing.T) {
+	var modAInitRuns atomic.Int64
+	var modADBQueries atomic.Int64
+	var modBDBQueries atomic.Int64
+
+	fsys := fstest.MapFS{
+		"base.tmpl":         &fstest.MapFile{Data: []byte(`{{define "base"}}{{template "content" .}}{{end}}`)},
+		"partials/out.tmpl": &fstest.MapFile{Data: []byte(`{{define "tbl"}}{{.}}{{end}}{{define "net"}}{{.}}{{end}}`)},
+		"pages/index.tmpl": &fstest.MapFile{
+			Data: []byte(`{{define "content"}}<div id="incidents">{{template "tbl" .Outputs.incidents}}</div><div id="legacy_static">{{template "net" .Outputs.legacy_static}}</div><div id="legacy_dynamic">{{template "net" .Outputs.legacy_dynamic}}</div>{{end}}`),
+		},
+	}
+	renderer, err := render.NewTemplateRenderer(render.Config{FS: fsys})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inSev := app.SelectInput("severity", "Severity", "all", []string{"all", "SEV-1"})
+	inRegion := app.SelectInput("region", "Region", "us-east", []string{"us-east", "eu-west"})
+
+	a := app.New(app.Config{
+		Name:           "MixedModulesApp",
+		Renderer:       renderer,
+		EnableManifest: true,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	defer a.Close()
+
+	// Module A: structural declarations (RegisterComputed + RegisterOutputs) + live OnSessionInit.
+	a.RegisterInputs(inSev)
+	a.RegisterComputed("sev_model", "severity")
+	a.RegisterOutputs(app.OutputDef{
+		ID:       "incidents",
+		Template: "tbl",
+		Deps:     []string{"sev_model"},
+	})
+	a.OnSessionInit(func(rt *app.Runtime) {
+		modAInitRuns.Add(1)
+		sev := app.Bind(rt, inSev)
+		model := reactive.NewComputed(rt.Graph, "sev_model", func(r *reactive.ReadCtx) (string, error) {
+			modADBQueries.Add(1)
+			return "inc:" + sev.Get(r), nil
+		})
+		rt.Output("incidents", "tbl", func(r *reactive.ReadCtx) (any, error) {
+			return model.Get(r)
+		})
+	})
+
+	// Module B: legacy OnSession + rt.Output without calling RegisterOutputs.
+	a.RegisterInputs(inRegion)
+	a.OnSession(func(rt *app.Runtime) {
+		reg := app.Bind(rt, inRegion)
+		rt.Output("legacy_static", "net", func(r *reactive.ReadCtx) (any, error) {
+			modBDBQueries.Add(1)
+			return "static:" + reg.Get(r), nil
+		}, app.WithInputDeps(inRegion))
+		rt.Output("legacy_dynamic", "net", func(r *reactive.ReadCtx) (any, error) {
+			modBDBQueries.Add(1)
+			return "dyn:" + reg.Get(r), nil
+		})
+	})
+
+	outputByID := func(m app.AppManifest, id string) (app.OutputManifest, bool) {
+		for _, o := range m.Outputs {
+			if o.ID == id {
+				return o, true
+			}
+		}
+		return app.OutputManifest{}, false
+	}
+
+	// 1. Before any live session: ALL THREE outputs (Module A declared + Module B legacy) must appear,
+	// with zero OnSessionInit executions and zero DB queries.
+	cold := a.Manifest(context.Background())
+	if modAInitRuns.Load() != 0 || modADBQueries.Load() != 0 || modBDBQueries.Load() != 0 {
+		t.Fatalf("cold manifest triggered live work: init=%d modA=%d modB=%d",
+			modAInitRuns.Load(), modADBQueries.Load(), modBDBQueries.Load())
+	}
+	if len(cold.Outputs) != 3 {
+		t.Fatalf("cold manifest expected 3 composed outputs, got %d: %+v", len(cold.Outputs), cold.Outputs)
+	}
+	if out, ok := outputByID(cold, "incidents"); !ok || !slices.Contains(out.Deps, "sev_model") {
+		t.Fatalf("cold manifest missing Module A declared output/deps: %+v", cold.Outputs)
+	}
+	if out, ok := outputByID(cold, "legacy_static"); !ok || !slices.Contains(out.Deps, "region") {
+		t.Fatalf("cold manifest missing Module B legacy_static output/deps: %+v", cold.Outputs)
+	}
+	if _, ok := outputByID(cold, "legacy_dynamic"); !ok {
+		t.Fatalf("cold manifest missing Module B legacy_dynamic output: %+v", cold.Outputs)
+	}
+
+	// 2. Run a live user session GET / so both modules execute and dynamic edges are recorded.
+	liveRec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(liveRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if liveRec.Code != http.StatusOK {
+		t.Fatalf("GET / = %d", liveRec.Code)
+	}
+	if modAInitRuns.Load() != 1 || modADBQueries.Load() != 1 || modBDBQueries.Load() != 2 {
+		t.Fatalf("live GET / unexpected counts: init=%d modA=%d modB=%d",
+			modAInitRuns.Load(), modADBQueries.Load(), modBDBQueries.Load())
+	}
+
+	// 3. After the live session: GET /_pulse/manifest must STILL include BOTH modules' outputs,
+	// now including legacy_dynamic's observed dependency on region, with ZERO additional I/O or init.
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_pulse/manifest", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /_pulse/manifest = %d", rec.Code)
+	}
+	var warm app.AppManifest
+	if err := json.Unmarshal(rec.Body.Bytes(), &warm); err != nil {
+		t.Fatalf("unmarshal warm manifest: %v", err)
+	}
+	if modAInitRuns.Load() != 1 || modADBQueries.Load() != 1 || modBDBQueries.Load() != 2 {
+		t.Fatalf("warm /_pulse/manifest triggered extra work: init=%d modA=%d modB=%d",
+			modAInitRuns.Load(), modADBQueries.Load(), modBDBQueries.Load())
+	}
+	if len(warm.Outputs) != 3 {
+		t.Fatalf("warm manifest expected 3 composed outputs, got %d: %+v", len(warm.Outputs), warm.Outputs)
+	}
+	if out, ok := outputByID(warm, "incidents"); !ok || !slices.Contains(out.Deps, "sev_model") {
+		t.Fatalf("warm manifest missing Module A output/deps: %+v", warm.Outputs)
+	}
+	if out, ok := outputByID(warm, "legacy_static"); !ok || !slices.Contains(out.Deps, "region") {
+		t.Fatalf("warm manifest missing Module B legacy_static output/deps: %+v", warm.Outputs)
+	}
+	if out, ok := outputByID(warm, "legacy_dynamic"); !ok || !slices.Contains(out.Deps, "region") {
+		t.Fatalf("warm manifest missing Module B legacy_dynamic observed dep region: %+v", warm.Outputs)
 	}
 }
 

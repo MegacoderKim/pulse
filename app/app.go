@@ -233,7 +233,8 @@ func (a *App) RegisterInputs(specs ...InputSpec) {
 
 // RegisterOutputs statically declares output metadata and upstream dependencies
 // on the App so cold App.Manifest and `pulse inspect` calls can describe the
-// graph without executing OnSession hooks or live connector initialization.
+// graph without executing live connector initialization. Pair with
+// OnSessionInit to skip all session hooks during manifest inspection.
 func (a *App) RegisterOutputs(defs ...OutputDef) {
 	for _, def := range defs {
 		if def.ID == "" {
@@ -256,8 +257,8 @@ func (a *App) RegisterOutputs(defs ...OutputDef) {
 }
 
 // RegisterComputed statically declares an intermediate reactive.Computed node
-// and its upstream dependencies for cold manifest inspection without invoking
-// OnSession hooks.
+// and its upstream dependencies for cold manifest inspection. Pair with
+// OnSessionInit to keep live connector setup out of inspection passes.
 func (a *App) RegisterComputed(id string, deps ...string) {
 	if id == "" {
 		return
@@ -270,6 +271,13 @@ func (a *App) RegisterComputed(id string, deps ...string) {
 
 // OnSession registers a wiring callback invoked once per user session to build
 // that session's isolated reactive graph and output bindings.
+//
+// For backwards compatibility with modules that do not call RegisterOutputs,
+// OnSession callbacks also run during manifest discovery with rt.Inspecting()
+// == true (output callbacks registered via rt.Output are still never evaluated
+// by default). Avoid performing database or network I/O directly inside an
+// OnSession body: move live setup into OnSessionInit (paired with
+// RegisterOutputs / RegisterComputed) or guard with if !rt.Inspecting().
 func (a *App) OnSession(fn func(rt *Runtime)) {
 	if fn != nil {
 		a.sessionWiring = append(a.sessionWiring, fn)

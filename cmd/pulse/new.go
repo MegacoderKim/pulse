@@ -110,12 +110,6 @@ func (m *StarterModule) Name() string { return "starter" }
 
 func (m *StarterModule) Mount(a *app.App) error {
 	a.RegisterInputs(InputRate, InputYears)
-	a.RegisterComputed("multiplier", "rate", "years")
-	a.RegisterOutputs(
-		app.OutputDef{ID: "result_card", Template: "result_card", Deps: []string{"multiplier"}},
-		app.OutputDef{ID: "val_rate", Template: "val_badge", Deps: []string{"rate"}},
-		app.OutputDef{ID: "val_years", Template: "val_badge", Deps: []string{"years"}},
-	)
 	a.OnSession(func(rt *app.Runtime) {
 		rate := app.Bind(rt, InputRate)
 		years := app.Bind(rt, InputYears)
@@ -128,8 +122,6 @@ func (m *StarterModule) Mount(a *app.App) error {
 			}
 			return factor, nil
 		})
-		rt.Graph.Link("rate", "multiplier")
-		rt.Graph.Link("years", "multiplier")
 
 		rt.Output("result_card", "result_card", func(r *reactive.ReadCtx) (any, error) {
 			m, err := multiplier.Get(r)
@@ -140,13 +132,21 @@ func (m *StarterModule) Mount(a *app.App) error {
 				"Multiplier": fmt.Sprintf("%%.2fx", m),
 				"Final100":   fmt.Sprintf("$%%.2f", 100.0*m),
 			}, nil
-		}, app.WithDeps("multiplier"))
+		})
 		rt.Output("val_rate", "val_badge", func(r *reactive.ReadCtx) (any, error) {
 			return fmt.Sprintf("%%.1f%%%%", rate.Get(r)), nil
-		}, app.WithInputDeps(InputRate))
+		})
 		rt.Output("val_years", "val_badge", func(r *reactive.ReadCtx) (any, error) {
 			return fmt.Sprintf("%%d yrs", years.Get(r)), nil
-		}, app.WithInputDeps(InputYears))
+		})
+
+		// Static dependency links (v0.4.0+ compatible) expose full graph lineage on
+		// cold /_pulse/manifest and pulse inspect without evaluating outputs.
+		rt.Graph.Link("rate", "multiplier")
+		rt.Graph.Link("years", "multiplier")
+		rt.Graph.Link("multiplier", "out:result_card")
+		rt.Graph.Link("rate", "out:val_rate")
+		rt.Graph.Link("years", "out:val_years")
 	})
 	return nil
 }

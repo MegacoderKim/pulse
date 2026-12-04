@@ -93,7 +93,7 @@ func (m *RegionSLAModule) Mount(a *app.App) error {
 		Template: "sla_card",
 		Deps:     []string{targetInput.Name()},
 	})
-	a.OnSession(func(rt *app.Runtime) {
+	a.OnSessionInit(func(rt *app.Runtime) {
 		target := app.Bind(rt, targetInput)
 		m.ns.Output(rt, "budget", "sla_card", func(r *reactive.ReadCtx) (any, error) {
 			pct := target.Get(r)
@@ -122,7 +122,7 @@ func (m *IncidentModule) Mount(a *app.App) error {
 		app.OutputDef{ID: "incident_table", Template: "incident_table", Deps: []string{InputSeverity.Name()}},
 		app.OutputDef{ID: "audit_feed", Template: "audit_feed"},
 	)
-	a.OnSession(func(rt *app.Runtime) {
+	a.OnSessionInit(func(rt *app.Runtime) {
 		sev := app.Bind(rt, InputSeverity)
 		rt.Output("incident_table", "incident_table", func(r *reactive.ReadCtx) (any, error) {
 			return m.store.List(sev.Get(r)), nil
