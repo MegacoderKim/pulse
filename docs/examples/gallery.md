@@ -2,6 +2,9 @@
 
 Pulse ships with **24 complete, race-tested example applications** plus an interactive **Unified Gallery Hub** (`examples/gallery`) that mounts every single example inside one zero-dependency Go binary — all with built-in **Light/Dark mode** and live `/_pulse/manifest` introspection.
 
+!!! tip "Try All 24 Examples Live in Your Browser"
+    Explore the hosted showcase at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)** — running all 24 interactive apps from a single ~10 MB container (wakes in ~1 second if idle).
+
 ## Launch All 24 Examples in One Binary
 
 ```bash

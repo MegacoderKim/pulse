@@ -63,6 +63,7 @@ Pulse shines wherever teams want fast, trustworthy interactive apps on top of Go
 
 ## Next Steps
 
-- [Examples Gallery](../examples/gallery.md) — browse all 24 live apps in one binary (`make gallery`) or launch standalone examples locally.
+- **Live Showcase:** [https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev) — try all 24 interactive dashboards, internal tools, and microsites live in your browser.
+- [Examples Gallery](../examples/gallery.md) — browse the full catalog or run all 24 apps locally in one binary (`make gallery`).
 - [Internal Tools & Capabilities](building-internal-tools.md) — see how Pulse handles RBAC actions, background SSE tasks, multi-app mounting, and persistence.
 - [Security Hardening](../guide/security.md) — review Pulse's defense-in-depth defaults.
