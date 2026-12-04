@@ -20,6 +20,7 @@ import (
 	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/examples/incident-console/console"
 	"github.com/MegacoderKim/pulse/examples/incident-console/store"
+	"github.com/MegacoderKim/pulse/examples/incident-console/store/storetest"
 	"github.com/MegacoderKim/pulse/session"
 )
 
@@ -175,26 +176,11 @@ func runIsolatedPostgresCycle(t *testing.T, ctx context.Context, dsn string, adm
 		}
 	})
 
-	// 1. Parameterized severity filter + bounded pagination on isolated workSchema.
-	p1, err := s1.List(ctx, store.ListFilter{Severity: "all", Page: 1, PageSize: 2})
-	if err != nil {
-		t.Fatalf("List page 1: %v", err)
-	}
-	if p1.Total != 6 || p1.TotalPages != 3 || len(p1.Items) != 2 || p1.Items[0].ID != "INC-101" {
-		t.Fatalf("unexpected page 1: %+v", p1)
-	}
-
-	sev1, err := s1.List(ctx, store.ListFilter{Severity: "SEV-1", Page: 1, PageSize: 5})
-	if err != nil || sev1.Total != 2 || len(sev1.Items) != 2 {
-		t.Fatalf("unexpected SEV-1 list: err=%v page=%+v", err, sev1)
-	}
-
-	// Request context cancellation is honored.
-	canceled, cancelReq := context.WithCancel(ctx)
-	cancelReq()
-	if _, err := s1.List(canceled, store.ListFilter{}); err == nil {
-		t.Fatalf("expected error on canceled context")
-	}
+	// 1. Shared read-only contract (bounded pagination, severity filter, clamping, cancellation)
+	// verified identically across MemoryStore, SQLStore, HTTPStore, and real PostgreSQL 17!
+	storetest.RunReadOnlyContract(t, func(t *testing.T) store.Repository {
+		return s1
+	})
 
 	// 2. Inject a PostgreSQL BEFORE INSERT trigger failure inside workSchema
 	// and verify a failed transaction rolls back BOTH incident and audit history.

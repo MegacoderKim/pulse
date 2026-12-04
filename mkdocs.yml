@@ -74,6 +74,7 @@ nav:
       - Actions, Events, SSE & Auth: guide/actions-events-auth.md
       - OIDC Login & Roles: guide/oidc-auth.md
       - PostgreSQL Persistence: guide/postgres-persistence.md
+      - HTTP/JSON Connector: guide/http-json-connector.md
       - Security Hardening: guide/security.md
       - Manifest & AI Introspection: guide/manifest-introspection.md
       - Agent Plane & MCP: guide/agent-plane-mcp.md
