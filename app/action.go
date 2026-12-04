@@ -3,14 +3,17 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"net/url"
+	"reflect"
 	"time"
 
 	"github.com/MegacoderKim/pulse/events"
 	"github.com/MegacoderKim/pulse/htmx"
+	"github.com/MegacoderKim/pulse/reactive"
 	"github.com/MegacoderKim/pulse/session"
 )
 
@@ -144,6 +147,14 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 
 	rt.mu.Lock()
 	beforeEpoch := rt.Graph.Epoch()
+	baseVersion := rt.version
+	beforeValues := rt.Values()
+	committedSnap := &session.Snapshot{
+		ID:        rt.SessionID,
+		Version:   rt.version,
+		UpdatedAt: rt.updatedAt,
+		Values:    beforeValues,
+	}
 	ac := &ActionContext{
 		Context:   ctx,
 		Runtime:   rt,
@@ -155,6 +166,9 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 
 	actErr := def.Handler(ac)
 	if actErr != nil {
+		if len(diffSessionValues(beforeValues, rt.Values())) > 0 {
+			a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+		}
 		rt.mu.Unlock()
 		if a.cfg.Telemetry != nil {
 			a.cfg.Telemetry.RecordAction(name, time.Since(start), actErr)
@@ -167,57 +181,186 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Render outputs that either became dirty during the action or were explicitly refreshed.
-	if ac.refreshAll {
-		rt.Graph.InvalidateAll()
-	}
-	var oobBuf bytes.Buffer
-	var refreshed []string
-	for _, out := range rt.orderedOutputs() {
-		_, explicit := ac.refreshIDs[out.ID]
-		if !ac.refreshAll && !explicit && !(rt.Graph.Epoch() > beforeEpoch && out.computed.Dirty()) {
-			continue
+	afterValues := rt.Values()
+	changedInputs := diffSessionValues(beforeValues, afterValues)
+
+	renderActionOutputsLocked := func(mergeCS *reactive.ChangeSet, prevRefreshed map[string]struct{}) (bytes.Buffer, []string, error) {
+		var buf bytes.Buffer
+		var ids []string
+		if ac.refreshAll {
+			rt.Graph.InvalidateAll()
 		}
-		refreshed = append(refreshed, out.ID)
-		if explicit && !ac.refreshAll {
-			out.computed.Invalidate()
-		}
-		val, err := out.computed.GetContext(ctx)
-		if err != nil {
-			rt.mu.Unlock()
-			if a.cfg.Telemetry != nil {
-				a.cfg.Telemetry.RecordAction(name, time.Since(start), err)
+		for _, out := range rt.orderedOutputs() {
+			_, explicit := ac.refreshIDs[out.ID]
+			_, wasRefreshed := prevRefreshed[out.ID]
+			dirtyFromAction := mergeCS == nil && rt.Graph.Epoch() > beforeEpoch && out.computed.Dirty()
+			dirtyFromMerge := mergeCS != nil && (mergeCS.HasInvalidated(out.nodeID()) || out.computed.Dirty())
+			if !ac.refreshAll && !explicit && !wasRefreshed && !dirtyFromAction && !dirtyFromMerge {
+				continue
 			}
-			a.writeServerError(w, r, fmt.Errorf("action %q output %q: %w", name, out.ID, err))
-			return
-		}
-		if a.cfg.Renderer != nil {
-			frag, err := a.cfg.Renderer.RenderFragment(ctx, out.Template, val)
+			ids = append(ids, out.ID)
+			if explicit && !ac.refreshAll {
+				out.computed.Invalidate()
+			}
+			val, err := out.computed.GetContext(ctx)
 			if err != nil {
-				rt.mu.Unlock()
-				a.writeServerError(w, r, fmt.Errorf("action %q render %q: %w", name, out.ID, err))
+				return buf, nil, fmt.Errorf("action %q output %q: %w", name, out.ID, err)
+			}
+			if a.cfg.Renderer != nil {
+				frag, err := a.cfg.Renderer.RenderFragment(ctx, out.Template, val)
+				if err != nil {
+					return buf, nil, fmt.Errorf("action %q render %q: %w", name, out.ID, err)
+				}
+				buf.WriteString(htmx.WrapOOB("div", out.TargetID, out.Swap, string(frag)))
+			}
+		}
+		return buf, ids, nil
+	}
+
+	oobBuf, refreshed, renderErr := renderActionOutputsLocked(nil, nil)
+	if renderErr != nil {
+		if len(changedInputs) > 0 {
+			a.applySnapshotValuesLocked(ctx, rt, committedSnap)
+		}
+		rt.mu.Unlock()
+		if a.cfg.Telemetry != nil {
+			a.cfg.Telemetry.RecordAction(name, time.Since(start), renderErr)
+		}
+		a.writeServerError(w, r, renderErr)
+		return
+	}
+
+	// Read-only actions (no input signal mutations) skip snapshot persistence
+	// entirely so they can never clobber concurrent edits committed on other replicas.
+	if len(changedInputs) == 0 {
+		rt.mu.Unlock()
+	} else {
+		curPID := principalID(principal)
+		snap := &session.Snapshot{
+			ID:          rt.SessionID,
+			PrincipalID: curPID,
+			Version:     baseVersion,
+			Values:      afterValues,
+		}
+		rt.mu.Unlock()
+
+		const maxCASRetries = 6
+		casStore, hasCAS := a.cfg.SessionStore.(session.CASStore)
+		restoreCommitted := func() {
+			if latest, loadErr := a.cfg.SessionStore.Load(ctx, rt.SessionID); loadErr == nil && latest != nil {
+				a.forceSyncRuntimeFromSnapshot(ctx, rt, latest)
 				return
 			}
-			oobBuf.WriteString(htmx.WrapOOB("div", out.TargetID, out.Swap, string(frag)))
+			a.forceSyncRuntimeFromSnapshot(ctx, rt, committedSnap)
+		}
+
+		if !hasCAS {
+			if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
+				restoreCommitted()
+				if a.cfg.Telemetry != nil {
+					a.cfg.Telemetry.RecordAction(name, time.Since(start), err)
+				}
+				a.writeServerError(w, r, fmt.Errorf("action %q persist session: %w", name, err))
+				return
+			}
+			rt.mu.Lock()
+			rt.version = snap.Version
+			rt.updatedAt = snap.UpdatedAt
+			rt.mu.Unlock()
+		} else {
+			prevRefreshed := make(map[string]struct{}, len(refreshed))
+			for _, id := range refreshed {
+				prevRefreshed[id] = struct{}{}
+			}
+			for attempt := 0; attempt < maxCASRetries; attempt++ {
+				saveErr := casStore.SaveIfVersion(ctx, baseVersion, snap)
+				if saveErr == nil {
+					rt.mu.Lock()
+					rt.version = snap.Version
+					rt.updatedAt = snap.UpdatedAt
+					rt.mu.Unlock()
+					break
+				}
+				if !errors.Is(saveErr, session.ErrVersionConflict) {
+					restoreCommitted()
+					if a.cfg.Telemetry != nil {
+						a.cfg.Telemetry.RecordAction(name, time.Since(start), saveErr)
+					}
+					a.writeServerError(w, r, fmt.Errorf("action %q persist session: %w", name, saveErr))
+					return
+				}
+
+				latest, loadErr := a.cfg.SessionStore.Load(ctx, rt.SessionID)
+				if loadErr != nil || latest == nil {
+					restoreCommitted()
+					if loadErr == nil {
+						loadErr = session.ErrNotFound
+					}
+					if a.cfg.Telemetry != nil {
+						a.cfg.Telemetry.RecordAction(name, time.Since(start), loadErr)
+					}
+					a.writeServerError(w, r, fmt.Errorf("action %q reload session after conflict: %w", name, loadErr))
+					return
+				}
+				if attempt == maxCASRetries-1 {
+					a.forceSyncRuntimeFromSnapshot(ctx, rt, latest)
+					if a.cfg.Telemetry != nil {
+						a.cfg.Telemetry.RecordAction(name, time.Since(start), saveErr)
+					}
+					a.writeConflictError(w, r, "Session changed concurrently; please retry.")
+					return
+				}
+
+				// Merge ONLY the inputs mutated by this action onto the latest committed
+				// snapshot without replaying def.Handler(ac) side effects.
+				rt.mu.Lock()
+				a.applySnapshotValuesLocked(ctx, rt, latest)
+				baseVersion = rt.version
+				mergeCS, batchErr := rt.Graph.Batch(ctx, func() error {
+					for key, val := range changedInputs {
+						setter, ok := rt.setters[key]
+						if !ok {
+							continue
+						}
+						if _, err := setter.setAny(ctx, val); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+				if batchErr != nil {
+					a.applySnapshotValuesLocked(ctx, rt, latest)
+					rt.mu.Unlock()
+					if a.cfg.Telemetry != nil {
+						a.cfg.Telemetry.RecordAction(name, time.Since(start), batchErr)
+					}
+					a.writeServerError(w, r, fmt.Errorf("action %q merge session: %w", name, batchErr))
+					return
+				}
+				oobBuf, refreshed, renderErr = renderActionOutputsLocked(mergeCS, prevRefreshed)
+				if renderErr != nil {
+					a.applySnapshotValuesLocked(ctx, rt, latest)
+					rt.mu.Unlock()
+					if a.cfg.Telemetry != nil {
+						a.cfg.Telemetry.RecordAction(name, time.Since(start), renderErr)
+					}
+					a.writeServerError(w, r, renderErr)
+					return
+				}
+				for _, id := range refreshed {
+					prevRefreshed[id] = struct{}{}
+				}
+				snap = &session.Snapshot{
+					ID:          rt.SessionID,
+					PrincipalID: curPID,
+					Version:     baseVersion,
+					Values:      rt.Values(),
+				}
+				rt.mu.Unlock()
+			}
 		}
 	}
 
-	snap := &session.Snapshot{
-		ID:          rt.SessionID,
-		PrincipalID: principalID(principal),
-		Version:     rt.version,
-		Values:      rt.Values(),
-	}
-	rt.mu.Unlock()
-
-	if err := a.cfg.SessionStore.Save(ctx, snap); err != nil {
-		a.cfg.Logger.Warn("pulse: failed saving session after action", "action", name, "err", err)
-	} else {
-		rt.mu.Lock()
-		rt.version = snap.Version
-		rt.updatedAt = snap.UpdatedAt
-		rt.mu.Unlock()
-	}
 	if a.cfg.Telemetry != nil {
 		a.cfg.Telemetry.RecordAction(name, time.Since(start), nil)
 	}
@@ -240,6 +383,19 @@ func (a *App) handleAction(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 	htmx.WriteHTML(w, http.StatusOK, oobBuf.Bytes())
+}
+
+func diffSessionValues(before, after map[string]any) map[string]any {
+	var changed map[string]any
+	for k, v := range after {
+		if prev, existed := before[k]; !existed || !reflect.DeepEqual(prev, v) {
+			if changed == nil {
+				changed = make(map[string]any)
+			}
+			changed[k] = v
+		}
+	}
+	return changed
 }
 
 func (a *App) writeToastError(w http.ResponseWriter, status int, msg string) {
