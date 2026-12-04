@@ -187,7 +187,8 @@ What [`scripts/deploy-fly-gallery.sh`](https://github.com/MegacoderKim/pulse/blo
 
 - Renders [`deploy/fly/fly.gallery.example.toml`](https://github.com/MegacoderKim/pulse/blob/main/deploy/fly/fly.gallery.example.toml) into a temporary file deleted automatically on exit — zero personal Fly config is ever written to tracked files.
 - Creates the Fly app if it does not exist yet and stages a fresh 32-byte `PULSE_COOKIE_SECRET` in Fly Secrets automatically on first deploy.
-- Builds the root `Dockerfile` with `APP=./examples/gallery` using `--remote-only --ha=false` (so one 256 MB Machine hosts all 24 demos, including consistent in-memory demo state and live SSE streams).
+- Builds the root `Dockerfile` with `APP=./examples/gallery` using `--remote-only --ha=false` so exactly **1** 256 MB Machine hosts all 24 demos (no horizontal autoscaling on traffic; `auto_stop_machines = "suspend"` only toggles that single machine between suspended and running).
+- Caps concurrent requests at Fly's edge via `[http_service.concurrency]` (`soft_limit = 40`, `hard_limit = 50`) so traffic bursts are shed before overloading the showcase VM.
 - Automatically configures the embedded OIDC Playground (`/demos/oidc-rbac-playground/`) for `https://<FLY_APP>.fly.dev` via Fly's injected `FLY_APP_NAME` (or set `PULSE_PUBLIC_ORIGIN` in `.fly.local.env` when attaching a custom domain).
 
 ---
