@@ -6,6 +6,7 @@ package htmx
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -156,15 +157,32 @@ func WriteValidationError(w http.ResponseWriter, body []byte) {
 	WriteHTML(w, http.StatusUnprocessableEntity, body)
 }
 
+func sanitizeOOBTag(tag string) string {
+	if tag == "" {
+		return "div"
+	}
+	for i := 0; i < len(tag); i++ {
+		c := tag[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isAlpha {
+			return "div"
+		}
+		if !isAlpha && !isDigit && c != '-' {
+			return "div"
+		}
+	}
+	return tag
+}
+
 // WrapOOB wraps an HTML fragment inside a container element annotated with
 // hx-swap-oob so multiple invalidated reactive outputs can be delivered in a
 // single HTTP response.
 func WrapOOB(tag, targetID, swapStrategy, innerHTML string) string {
-	if tag == "" {
-		tag = "div"
-	}
+	tag = sanitizeOOBTag(tag)
 	if swapStrategy == "" {
 		swapStrategy = "innerHTML"
 	}
-	return fmt.Sprintf(`<%s id=%q hx-swap-oob=%q>%s</%s>`, tag, targetID, swapStrategy, innerHTML, tag)
+	return fmt.Sprintf(`<%s id="%s" hx-swap-oob="%s">%s</%s>`,
+		tag, html.EscapeString(targetID), html.EscapeString(swapStrategy), innerHTML, tag)
 }

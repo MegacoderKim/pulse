@@ -252,3 +252,74 @@ func TestConcurrentSessionsRaceFree(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestValidationResponsesEscapeAttributesAndUseFixedUnknownContainer(t *testing.T) {
+	a, _ := newTestApp(t)
+	handler := a.Handler()
+
+	// 1. Unknown input name containing quotes/punctuation must route to fixed pulse-global-error container.
+	maliciousName := `bad" hx-on:load="alert(1)'<&>`
+	unkReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/"+url.PathEscape(maliciousName), strings.NewReader("x=1"))
+	unkReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	unkReq.Header.Set("HX-Request", "true")
+	unkRec := httptest.NewRecorder()
+	handler.ServeHTTP(unkRec, unkReq)
+
+	if unkRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown input status = %d, want 422", unkRec.Code)
+	}
+	body := unkRec.Body.String()
+	if !strings.Contains(body, `id="pulse-global-error" hx-swap-oob="innerHTML"`) {
+		t.Fatalf("unknown input error must target fixed pulse-global-error container, got: %s", body)
+	}
+	if strings.Contains(body, `id="error-`) {
+		t.Fatalf("unknown input must not reflect caller name into error-* id attribute, got: %s", body)
+	}
+	if strings.Contains(body, `" hx-on:load=`) {
+		t.Fatalf("unescaped attribute injection in validation body: %s", body)
+	}
+
+	// 2. Malformed form payload on unknown field also routes to fixed pulse-global-error container.
+	malformedUnkReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/"+url.PathEscape(maliciousName), strings.NewReader("%zz=1"))
+	malformedUnkReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	malformedUnkReq.Header.Set("HX-Request", "true")
+	malformedUnkRec := httptest.NewRecorder()
+	handler.ServeHTTP(malformedUnkRec, malformedUnkReq)
+	if malformedUnkRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed unknown input status = %d, want 422", malformedUnkRec.Code)
+	}
+	if !strings.Contains(malformedUnkRec.Body.String(), `id="pulse-global-error"`) || strings.Contains(malformedUnkRec.Body.String(), `id="error-`) {
+		t.Fatalf("malformed unknown input must target pulse-global-error, got: %s", malformedUnkRec.Body.String())
+	}
+
+	// 3. Registered field validation errors still render inline to error-<field>.
+	regReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/rate", strings.NewReader("rate=999"))
+	regReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	regReq.Header.Set("HX-Request", "true")
+	regRec := httptest.NewRecorder()
+	handler.ServeHTTP(regRec, regReq)
+	if regRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("registered invalid input status = %d, want 422", regRec.Code)
+	}
+	if !strings.Contains(regRec.Body.String(), `id="error-rate" hx-swap-oob="innerHTML"`) {
+		t.Fatalf("registered field validation error must still render inline, got: %s", regRec.Body.String())
+	}
+
+	// 4. Even a registered input with ordinary punctuation stays encoded inside one id attribute.
+	puncApp := app.New(app.Config{Name: "PunctTest", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	defer puncApp.Close()
+	puncName := `rate"quote'&<>`
+	puncApp.RegisterInputs(app.FloatInput(puncName, "Punctuated", 1.0, app.FloatRange(0, 5)))
+	puncReq := httptest.NewRequest(http.MethodPost, "/_pulse/input/"+url.PathEscape(puncName), strings.NewReader(url.Values{puncName: {"99"}}.Encode()))
+	puncReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	puncReq.Header.Set("HX-Request", "true")
+	puncRec := httptest.NewRecorder()
+	puncApp.Handler().ServeHTTP(puncRec, puncReq)
+	if puncRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("punctuated registered input status = %d, want 422", puncRec.Code)
+	}
+	wantID := `id="error-rate&#34;quote&#39;&amp;&lt;&gt;" hx-swap-oob="innerHTML"`
+	if !strings.Contains(puncRec.Body.String(), wantID) {
+		t.Fatalf("expected HTML-escaped single id attribute %s, got: %s", wantID, puncRec.Body.String())
+	}
+}
