@@ -89,11 +89,16 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/MegacoderKim/pulse/app"
 	"github.com/MegacoderKim/pulse/reactive"
 	"github.com/MegacoderKim/pulse/render"
+	"github.com/MegacoderKim/pulse/session"
+	"github.com/MegacoderKim/pulse/sse"
 )
 
 //go:embed templates/*
@@ -148,13 +153,44 @@ func (m *StarterModule) Mount(a *app.App) error {
 		rt.Graph.Link("rate", "out:val_rate")
 		rt.Graph.Link("years", "out:val_years")
 	})
+
+	broker := sse.NewBroker()
+	a.Handle("GET", "/events", "Session-verified SSE status stream", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sid, err := a.VerifySession(r)
+		if err != nil {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		broker.ServeTopic(w, r, sid, &sse.Event{Name: "ready", Data: "connected"})
+	}))
 	return nil
 }
 
 func main() {
 	addr := flag.String("addr", ":8080", "HTTP listen address")
+	dataDir := flag.String("data", os.Getenv("PULSE_DATA_DIR"), "Optional directory for durable session.FileStore")
 	dev := flag.Bool("dev", os.Getenv("PULSE_DEV") == "1", "Enable dev mode")
 	flag.Parse()
+
+	secret := strings.TrimSpace(os.Getenv("PULSE_COOKIE_SECRET"))
+	if *dataDir != "" && !*dev && len(secret) < 32 {
+		slog.Error("PULSE_COOKIE_SECRET must be at least 32 bytes when --data is configured (generate with: openssl rand -hex 32)")
+		os.Exit(1)
+	}
+
+	var sessStore session.Store
+	if *dataDir != "" {
+		fsStore, err := session.NewFileStore(*dataDir, session.WithFileTTL(24*time.Hour))
+		if err != nil {
+			slog.Error("session file store", "err", err)
+			os.Exit(1)
+		}
+		sessStore = fsStore
+	}
+	var codec *session.CookieCodec
+	if secret != "" {
+		codec = session.NewCookieCodec([]byte(secret))
+	}
 
 	sub, err := fs.Sub(embeddedTemplates, "templates")
 	if err != nil {
@@ -170,6 +206,8 @@ func main() {
 	a := app.New(app.Config{
 		Name:           %q,
 		Renderer:       renderer,
+		SessionStore:   sessStore,
+		CookieCodec:    codec,
 		DevMode:        *dev,
 		EnableManifest: true,
 	})
@@ -184,6 +222,92 @@ func main() {
 	}
 }
 `, name),
+
+		"Dockerfile": `FROM golang:1.27-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum* ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/app .
+
+FROM alpine:3.24
+RUN apk add --no-cache ca-certificates wget \
+  && adduser -D -H -u 10001 pulse \
+  && mkdir -p /data/sessions \
+  && chown -R pulse:pulse /data/sessions
+COPY --from=builder /out/app /usr/local/bin/app
+USER pulse
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8080/healthz > /dev/null || exit 1
+ENTRYPOINT ["/usr/local/bin/app"]
+CMD ["--addr", ":8080", "--data", "/data/sessions"]
+`,
+
+		"docker-compose.yml": `services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      # Generate once on the VM: openssl rand -hex 32
+      PULSE_COOKIE_SECRET: "${PULSE_COOKIE_SECRET:?Set PULSE_COOKIE_SECRET in .env (e.g. openssl rand -hex 32)}"
+      PULSE_DATA_DIR: /data/sessions
+    volumes:
+      - pulse-sessions:/data/sessions
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: "${APP_DOMAIN:-localhost}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  pulse-sessions:
+  caddy-data:
+  caddy-config:
+`,
+
+		"Caddyfile": `{$APP_DOMAIN:localhost} {
+	encode zstd gzip
+	reverse_proxy app:8080 {
+		# Disable response buffering so Pulse SSE streams reach browsers immediately.
+		flush_interval -1
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+`,
+
+		".env.example": `# Public DNS name pointed at your VM (Caddy obtains Let's Encrypt TLS automatically)
+APP_DOMAIN=app.example.com
+
+# Persistent >=32-byte HMAC signing secret for session cookies (run: openssl rand -hex 32)
+PULSE_COOKIE_SECRET=replace-with-openssl-rand-hex-32
+`,
+
+		".dockerignore": `.git
+.env
+*.log
+`,
 
 		"templates/base.tmpl": `{{define "base"}}<!DOCTYPE html>
 <html lang="en" data-theme="light">
