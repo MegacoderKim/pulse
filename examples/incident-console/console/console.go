@@ -4,6 +4,7 @@
 package console
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -15,11 +16,13 @@ import (
 	"time"
 
 	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/auth/oidc"
 	"github.com/MegacoderKim/pulse/events"
 	"github.com/MegacoderKim/pulse/examples/incident-console/store"
 	"github.com/MegacoderKim/pulse/reactive"
 	"github.com/MegacoderKim/pulse/render"
 	"github.com/MegacoderKim/pulse/session"
+	"github.com/MegacoderKim/pulse/sse"
 	"github.com/MegacoderKim/pulse/telemetry"
 )
 
@@ -35,6 +38,7 @@ type Config struct {
 	SessionStore  session.Store
 	CookieCodec   *session.CookieCodec
 	Authenticator app.Authenticator
+	OIDC          *oidc.Provider // Optional built-in OIDC login, callback, and logout provider.
 }
 
 // IncidentTableView wraps an IncidentPage with an optional read error so failed
@@ -201,6 +205,26 @@ func (m *IncidentModule) Mount(a *app.App) error {
 		},
 	})
 
+	// Protected incident event stream (requires verified Principal when RequireAuth is enabled
+	// and a valid signed session cookie).
+	broker := sse.NewBroker()
+	a.Bus().Subscribe("*", func(_ context.Context, ev events.Event) error {
+		if strings.HasPrefix(ev.Topic, "incident.") {
+			broker.Publish("incidents", sse.Event{
+				Name: ev.Topic,
+				Data: fmt.Sprint(ev.Payload),
+			})
+		}
+		return nil
+	})
+	a.Handle("GET", "/events", "Protected SSE stream of incident status notifications", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := a.VerifySession(r); err != nil {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		broker.ServeTopic(w, r, "incidents", &sse.Event{Name: "connected", Data: "ok"})
+	}))
+
 	// Demo role switcher is mounted ONLY when AllowDemoAuth is explicitly opted in.
 	if m.allowDemoAuth {
 		a.Handle("POST", "/demo-role", "Switch demo RBAC role cookie (viewer | operator | admin)", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -225,11 +249,19 @@ func (m *IncidentModule) Mount(a *app.App) error {
 }
 
 // BuildApp constructs a runnable Incident Ops Console app.
-// An Authenticator is required unless cfg.AllowDemoAuth is explicitly enabled
-// for local development.
+// An Authenticator or OIDC provider is required unless cfg.AllowDemoAuth is
+// explicitly enabled for local development.
 func BuildApp(cfg Config) (*app.App, error) {
-	if cfg.Authenticator == nil && !cfg.AllowDemoAuth {
-		return nil, errors.New("console: Authenticator is required (enable AllowDemoAuth only for local development)")
+	allowDemo := cfg.AllowDemoAuth && cfg.OIDC == nil && cfg.Authenticator == nil
+	if cfg.OIDC == nil && cfg.Authenticator == nil && !allowDemo {
+		return nil, errors.New("console: Authenticator or OIDC provider is required (enable AllowDemoAuth only for local development)")
+	}
+
+	logoutPath := ""
+	loginPath := ""
+	if cfg.OIDC != nil {
+		loginPath = cfg.OIDC.LoginPath()
+		logoutPath = cfg.OIDC.LogoutPath()
 	}
 
 	sub, err := fs.Sub(embeddedTemplates, "templates")
@@ -240,7 +272,8 @@ func BuildApp(cfg Config) (*app.App, error) {
 		FS:     sub,
 		Reload: cfg.DevMode,
 		Funcs: template.FuncMap{
-			"allowDemoAuth": func() bool { return cfg.AllowDemoAuth },
+			"allowDemoAuth":  func() bool { return allowDemo },
+			"oidcLogoutPath": func() string { return logoutPath },
 		},
 	})
 	if err != nil {
@@ -257,7 +290,10 @@ func BuildApp(cfg Config) (*app.App, error) {
 	}
 
 	auth := cfg.Authenticator
-	if auth == nil && cfg.AllowDemoAuth {
+	if cfg.OIDC != nil {
+		auth = cfg.OIDC.Authenticator()
+	}
+	if auth == nil && allowDemo {
 		auth = func(r *http.Request) (*app.Principal, error) {
 			role := "operator"
 			if hdr := r.Header.Get("X-Pulse-Role"); hdr != "" {
@@ -280,11 +316,16 @@ func BuildApp(cfg Config) (*app.App, error) {
 		DevMode:        cfg.DevMode,
 		EnableManifest: true,
 		Authenticator:  auth,
-		RequireAuth:    !cfg.AllowDemoAuth,
+		RequireAuth:    !allowDemo,
+		LoginPath:      loginPath,
 	})
 
+	if cfg.OIDC != nil {
+		cfg.OIDC.Mount(a)
+	}
+
 	for _, mod := range []app.Module{
-		&IncidentModule{repo: repo, pageSize: pageSize, allowDemoAuth: cfg.AllowDemoAuth},
+		&IncidentModule{repo: repo, pageSize: pageSize, allowDemoAuth: allowDemo},
 		&RegionSLAModule{ns: app.NewNamespace("us_east"), label: "US-East"},
 		&RegionSLAModule{ns: app.NewNamespace("eu_west"), label: "EU-West"},
 	} {

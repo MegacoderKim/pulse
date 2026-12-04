@@ -34,6 +34,13 @@
           </div>
           {{else if .Principal}}
           <div class="navbar-item"><span class="tag is-light">{{.Principal.Name}}</span></div>
+          {{if oidcLogoutPath}}
+          <div class="navbar-item">
+            <form method="post" action="{{oidcLogoutPath}}" class="mb-0">
+              <button type="submit" class="button is-small is-light">Sign out</button>
+            </form>
+          </div>
+          {{end}}
           {{end}}
           <div class="navbar-item"><button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button></div>
           <div class="navbar-item"><a class="button is-small is-light" href="/metrics" target="_blank">/metrics</a></div>

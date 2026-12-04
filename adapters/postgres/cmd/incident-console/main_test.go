@@ -63,6 +63,24 @@ func TestValidateStartupConfigSecurityGuards(t *testing.T) {
 	if err := validateStartupConfig(startupConfig{Addr: ":8083", DSN: validDSN, CookieSecret: strongSecret, ProxyUserHeader: "X-Forwarded-User"}); err != nil {
 		t.Fatalf("expected shared proxy-auth config to pass, got %v", err)
 	}
+
+	// OIDC missing client_id, redirect_url, or role_map -> rejected.
+	if err := validateStartupConfig(startupConfig{Addr: ":8083", DSN: validDSN, CookieSecret: strongSecret, OIDCIssuer: "https://idp.example.com"}); err == nil {
+		t.Fatalf("expected error for incomplete OIDC config")
+	}
+
+	// Complete OIDC config on non-loopback -> allowed.
+	if err := validateStartupConfig(startupConfig{
+		Addr:            ":8083",
+		DSN:             validDSN,
+		CookieSecret:    strongSecret,
+		OIDCIssuer:      "https://idp.example.com",
+		OIDCClientID:    "pulse-console",
+		OIDCRedirectURL: "https://ops.example.com/auth/callback",
+		OIDCRoleMap:     "sre-admins=admin,oncall=operator,eng=viewer",
+	}); err != nil {
+		t.Fatalf("expected complete OIDC config to pass, got %v", err)
+	}
 }
 
 func TestProxyAuthenticatorExtractsRoles(t *testing.T) {

@@ -72,6 +72,7 @@ nav:
       - HTMX & Templates: guide/htmx-templates.md
       - Charts & Dark Mode: guide/charts.md
       - Actions, Events, SSE & Auth: guide/actions-events-auth.md
+      - OIDC Login & Roles: guide/oidc-auth.md
       - PostgreSQL Persistence: guide/postgres-persistence.md
       - Security Hardening: guide/security.md
       - Manifest & AI Introspection: guide/manifest-introspection.md

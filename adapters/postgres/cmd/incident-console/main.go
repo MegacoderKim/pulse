@@ -25,6 +25,7 @@ import (
 
 	"github.com/MegacoderKim/pulse/adapters/postgres"
 	"github.com/MegacoderKim/pulse/app"
+	"github.com/MegacoderKim/pulse/auth/oidc"
 	"github.com/MegacoderKim/pulse/examples/incident-console/console"
 	"github.com/MegacoderKim/pulse/examples/incident-console/store"
 	"github.com/MegacoderKim/pulse/session"
@@ -39,6 +40,12 @@ type startupConfig struct {
 	AllowDemoAuth    bool
 	ProxyUserHeader  string
 	ProxyRolesHeader string
+	OIDCIssuer       string
+	OIDCClientID     string
+	OIDCClientSecret string
+	OIDCRedirectURL  string
+	OIDCGroupsClaim  string
+	OIDCRoleMap      string
 }
 
 func isLoopbackAddr(addr string) bool {
@@ -64,11 +71,27 @@ func validateStartupConfig(cfg startupConfig) error {
 	if strings.Contains(strings.ToLower(secret), "change-me") {
 		return errors.New("PULSE_COOKIE_SECRET must not use a placeholder value")
 	}
+	hasOIDC := strings.TrimSpace(cfg.OIDCIssuer) != ""
 	hasProxyAuth := strings.TrimSpace(cfg.ProxyUserHeader) != ""
-	if !hasProxyAuth && !cfg.AllowDemoAuth {
-		return errors.New("authentication is required: configure --auth-user-header (trusted SSO proxy) or explicitly pass --allow-demo-auth for local development")
+	if hasOIDC {
+		if strings.TrimSpace(cfg.OIDCClientID) == "" {
+			return errors.New("PULSE_OIDC_CLIENT_ID (or --oidc-client-id) is required when OIDC is enabled")
+		}
+		if strings.TrimSpace(cfg.OIDCRedirectURL) == "" {
+			return errors.New("PULSE_OIDC_REDIRECT_URL (or --oidc-redirect-url) is required when OIDC is enabled")
+		}
+		roleMap, err := oidc.ParseGroupRoleMap(cfg.OIDCRoleMap)
+		if err != nil {
+			return err
+		}
+		if len(roleMap) == 0 {
+			return errors.New("PULSE_OIDC_ROLE_MAP (or --oidc-role-map) must map at least one verified group to an application role")
+		}
 	}
-	if cfg.AllowDemoAuth && !isLoopbackAddr(cfg.Addr) && os.Getenv("PULSE_ALLOW_NON_LOOPBACK_DEMO") != "1" {
+	if !hasOIDC && !hasProxyAuth && !cfg.AllowDemoAuth {
+		return errors.New("authentication is required: configure OIDC (--oidc-issuer), --auth-user-header (trusted SSO proxy), or explicitly pass --allow-demo-auth for local development")
+	}
+	if cfg.AllowDemoAuth && !hasOIDC && !hasProxyAuth && !isLoopbackAddr(cfg.Addr) && os.Getenv("PULSE_ALLOW_NON_LOOPBACK_DEMO") != "1" {
 		return fmt.Errorf("refusing to enable demo auth on non-loopback address %q (bind to 127.0.0.1 or configure real authentication)", cfg.Addr)
 	}
 	return nil
@@ -99,17 +122,37 @@ func buildConsoleApp(cfg startupConfig, repo store.Repository, sessStore session
 	if err := validateStartupConfig(cfg); err != nil {
 		return nil, err
 	}
+	var oidcProvider *oidc.Provider
+	if strings.TrimSpace(cfg.OIDCIssuer) != "" {
+		roleMap, err := oidc.ParseGroupRoleMap(cfg.OIDCRoleMap)
+		if err != nil {
+			return nil, err
+		}
+		oidcProvider, err = oidc.New(oidc.Config{
+			Issuer:       cfg.OIDCIssuer,
+			ClientID:     cfg.OIDCClientID,
+			ClientSecret: cfg.OIDCClientSecret,
+			RedirectURL:  cfg.OIDCRedirectURL,
+			GroupsClaim:  cfg.OIDCGroupsClaim,
+			GroupRoleMap: roleMap,
+			CookieSecret: []byte(cfg.CookieSecret),
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	var auth app.Authenticator
-	if strings.TrimSpace(cfg.ProxyUserHeader) != "" {
+	if oidcProvider == nil && strings.TrimSpace(cfg.ProxyUserHeader) != "" {
 		auth = buildProxyAuthenticator(cfg.ProxyUserHeader, cfg.ProxyRolesHeader)
 	}
 	return console.BuildApp(console.Config{
 		DevMode:       dev,
-		AllowDemoAuth: cfg.AllowDemoAuth && auth == nil,
+		AllowDemoAuth: cfg.AllowDemoAuth && oidcProvider == nil && auth == nil,
 		Store:         repo,
 		SessionStore:  sessStore,
 		CookieCodec:   session.NewCookieCodec([]byte(cfg.CookieSecret)),
 		Authenticator: auth,
+		OIDC:          oidcProvider,
 	})
 }
 
@@ -121,6 +164,12 @@ func main() {
 	allowDemoAuth := flag.Bool("allow-demo-auth", os.Getenv("PULSE_ALLOW_DEMO_AUTH") == "1", "Explicitly allow demo role switching (local development only)")
 	authUserHeader := flag.String("auth-user-header", os.Getenv("PULSE_AUTH_USER_HEADER"), "Trusted reverse-proxy user identity header (e.g. X-Forwarded-User)")
 	authRolesHeader := flag.String("auth-roles-header", os.Getenv("PULSE_AUTH_ROLES_HEADER"), "Trusted reverse-proxy comma-separated roles header (e.g. X-Forwarded-Roles)")
+	oidcIssuer := flag.String("oidc-issuer", os.Getenv("PULSE_OIDC_ISSUER"), "OIDC issuer URL (enables native login/callback/logout)")
+	oidcClientID := flag.String("oidc-client-id", os.Getenv("PULSE_OIDC_CLIENT_ID"), "OIDC client ID")
+	oidcClientSecret := flag.String("oidc-client-secret", os.Getenv("PULSE_OIDC_CLIENT_SECRET"), "Optional OIDC client secret")
+	oidcRedirectURL := flag.String("oidc-redirect-url", os.Getenv("PULSE_OIDC_REDIRECT_URL"), "OIDC callback URL (e.g. https://ops.example.com/auth/callback)")
+	oidcGroupsClaim := flag.String("oidc-groups-claim", os.Getenv("PULSE_OIDC_GROUPS_CLAIM"), "OIDC groups claim name or dot-path (defaults to groups)")
+	oidcRoleMap := flag.String("oidc-role-map", os.Getenv("PULSE_OIDC_ROLE_MAP"), "Explicit group=role allowlist (e.g. sre-admins=admin,oncall=operator,eng=viewer)")
 	dev := flag.Bool("dev", os.Getenv("PULSE_DEV") == "1", "Enable dev mode")
 	flag.Parse()
 
@@ -131,6 +180,12 @@ func main() {
 		AllowDemoAuth:    *allowDemoAuth,
 		ProxyUserHeader:  *authUserHeader,
 		ProxyRolesHeader: *authRolesHeader,
+		OIDCIssuer:       *oidcIssuer,
+		OIDCClientID:     *oidcClientID,
+		OIDCClientSecret: *oidcClientSecret,
+		OIDCRedirectURL:  *oidcRedirectURL,
+		OIDCGroupsClaim:  *oidcGroupsClaim,
+		OIDCRoleMap:      *oidcRoleMap,
 	}
 	if err := validateStartupConfig(cfg); err != nil {
 		slog.Error("invalid startup configuration", "err", err)
