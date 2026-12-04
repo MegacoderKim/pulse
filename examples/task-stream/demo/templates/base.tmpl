@@ -1,0 +1,54 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.AppName}}</title>
+  <link rel="stylesheet" href="{{.BasePath}}/_pulse/assets/bulma.min.css">
+  <link rel="stylesheet" href="{{.BasePath}}/_pulse/assets/pulse.css">
+  <script src="{{.BasePath}}/_pulse/assets/pulse.js"></script>
+  <script src="{{.BasePath}}/_pulse/assets/htmx.min.js" defer></script>
+</head>
+<body>
+  <nav class="navbar pulse-navbar">
+    <div class="container is-max-widescreen">
+      <div class="navbar-brand">
+        {{if .BasePath}}<a class="navbar-item is-size-7 has-text-weight-semibold" href="/">← All Examples</a>{{end}}
+        <a class="navbar-item" href="{{if .BasePath}}{{.BasePath}}/{{else}}/{{end}}">
+          <span class="pulse-brand-badge"><span class="pulse-brand-dot"></span><span>{{.AppName}}</span></span>
+        </a>
+      </div>
+      <div class="navbar-menu is-active">
+        <div class="navbar-end">
+          <div class="navbar-item" id="sse-status"><span class="tag is-light">Connecting…</span></div>
+          <div class="navbar-item"><button type="button" class="button is-small is-light pulse-theme-btn" data-pulse-theme-toggle>☾ Dark</button></div>
+          <div class="navbar-item"><a class="button is-small is-light" href="{{.BasePath}}/_pulse/manifest" target="_blank">Manifest</a></div>
+        </div>
+      </div>
+    </div>
+  </nav>
+  <main class="section py-5">
+    <div class="container is-max-widescreen">
+      <div id="pulse-toast"></div>
+      {{template "content" .}}
+    </div>
+  </main>
+  <script nonce="{{.CSPNonce}}">
+    (function() {
+      var es = new EventSource("{{.BasePath}}/events/{{.SessionID}}");
+      es.addEventListener("status", function(e) {
+        var el = document.getElementById("sse-status");
+        if (el) el.innerHTML = e.data;
+      });
+      es.addEventListener("progress", function(e) {
+        var el = document.getElementById("sse-progress");
+        if (el) el.innerHTML = e.data;
+      });
+      es.addEventListener("result", function(e) {
+        var el = document.getElementById("sse-result");
+        if (el) el.innerHTML = e.data;
+      });
+    })();
+  </script>
+</body>
+</html>{{end}}

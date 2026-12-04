@@ -1,0 +1,49 @@
+{{define "gallery_tabs"}}
+<div class="buttons are-small mb-0">
+  {{$active := .Active}}
+  {{range .Tabs}}
+  <button type="button"
+    class="button {{if eq $active .Key}}is-primary{{else}}is-light{{end}}"
+    hx-post="/_pulse/input/category" hx-vals='{"category":"{{.Key}}"}' hx-swap="none">
+    <span>{{.Label}}</span>
+    <span class="tag is-rounded ml-2 {{if eq $active .Key}}is-white{{else}}is-light{{end}}">{{.Count}}</span>
+  </button>
+  {{end}}
+</div>
+{{end}}
+
+{{define "gallery_grid"}}
+<p class="is-size-7 has-text-grey mb-3">Showing <strong>{{.Shown}}</strong> of <strong>{{.Total}}</strong> live examples{{if ne .Category "all"}} in <strong>{{.Category}}</strong>{{end}}{{if .Query}} matching <code>{{.Query}}</code>{{end}}.</p>
+
+<div class="gallery-grid">
+  {{range .Items}}
+  <article class="pulse-card gallery-card">
+    <div>
+      <div class="is-flex is-justify-content-space-between is-align-items-center mb-2">
+        <span class="pulse-pill pulse-pill-muted">{{.Category}}</span>
+        <code class="is-size-7">:{{.DefaultPort}}</code>
+      </div>
+      <h2 class="title is-5 mb-1">{{.Title}}</h2>
+      <p class="is-size-7 has-text-grey">{{.Tagline}}</p>
+      <div class="gallery-badges">
+        {{range .Badges}}
+        <span class="tag is-light is-size-7">{{.}}</span>
+        {{end}}
+      </div>
+    </div>
+
+    <div>
+      <div class="is-flex is-justify-content-space-between is-align-items-center mb-2">
+        <a class="button is-small is-primary" href="{{.LaunchURL}}">Launch Live Demo →</a>
+        <a class="button is-small is-light" href="{{.ManifestURL}}" target="_blank">Manifest</a>
+      </div>
+      <div class="is-size-7 has-text-grey"><code>{{.RunCmd}}</code></div>
+    </div>
+  </article>
+  {{else}}
+  <div class="pulse-card">
+    <p class="is-size-7 has-text-grey">No examples matched your filter. Click <strong>Reset</strong> in the navbar to view all {{.Total}} examples.</p>
+  </div>
+  {{end}}
+</div>
+{{end}}

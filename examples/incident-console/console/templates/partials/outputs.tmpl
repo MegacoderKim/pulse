@@ -10,7 +10,7 @@
 {{if .LoadError}}
 <div class="notification is-danger is-light is-size-7 mb-0">
   <p class="mb-2"><strong>Failed to load incidents:</strong> {{.LoadError}}</p>
-  <button type="button" class="button is-small is-danger is-light" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">Retry</button>
+  <button type="button" class="button is-small is-danger is-light" hx-post="{{basePath}}/_pulse/action/refresh_incidents" hx-swap="none">Retry</button>
 </div>
 {{else}}
 <div class="table-container mb-3">
@@ -29,8 +29,8 @@
         <td>{{.Owner}}</td>
         <td class="has-text-right">
           <div class="buttons is-right are-small mb-0">
-            <button class="button is-info is-light" hx-post="/_pulse/action/ack_incident" hx-vals='{"id":"{{.ID}}"}' hx-swap="none">Ack</button>
-            <button class="button is-success is-light" hx-post="/_pulse/action/resolve_incident" hx-vals='{"id":"{{.ID}}"}' hx-swap="none">Resolve</button>
+            <button class="button is-info is-light" hx-post="{{basePath}}/_pulse/action/ack_incident" hx-vals='{"id":"{{.ID}}"}' hx-swap="none">Ack</button>
+            <button class="button is-success is-light" hx-post="{{basePath}}/_pulse/action/resolve_incident" hx-vals='{"id":"{{.ID}}"}' hx-swap="none">Resolve</button>
           </div>
         </td>
       </tr>
@@ -42,9 +42,9 @@
   <span>Showing {{len .Items}} of {{.Total}} incidents · Page {{.Page}} of {{.TotalPages}}{{if .RefreshedAt}} · Synced {{.RefreshedAt}}{{end}}</span>
   <div class="buttons are-small mb-0">
     <button type="button" class="button is-light" {{if not .HasPrev}}disabled{{end}}
-      hx-post="/_pulse/input/page" hx-vals='{"page":"{{.PrevPage}}"}' hx-swap="none">← Prev</button>
+      hx-post="{{basePath}}/_pulse/input/page" hx-vals='{"page":"{{.PrevPage}}"}' hx-swap="none">← Prev</button>
     <button type="button" class="button is-light" {{if not .HasNext}}disabled{{end}}
-      hx-post="/_pulse/input/page" hx-vals='{"page":"{{.NextPage}}"}' hx-swap="none">Next →</button>
+      hx-post="{{basePath}}/_pulse/input/page" hx-vals='{"page":"{{.NextPage}}"}' hx-swap="none">Next →</button>
   </div>
 </div>
 {{end}}
@@ -54,7 +54,7 @@
 {{if .LoadError}}
 <div class="notification is-danger is-light is-size-7 mb-0">
   <p class="mb-2"><strong>Failed to load audit history:</strong> {{.LoadError}}</p>
-  <button type="button" class="button is-small is-danger is-light" hx-post="/_pulse/action/refresh_incidents" hx-swap="none">Retry</button>
+  <button type="button" class="button is-small is-danger is-light" hx-post="{{basePath}}/_pulse/action/refresh_incidents" hx-swap="none">Retry</button>
 </div>
 {{else if not .Items}}
 <p class="is-size-7 has-text-grey">No committed audit records yet. Acknowledge or resolve an incident to record a transactional entry.</p>

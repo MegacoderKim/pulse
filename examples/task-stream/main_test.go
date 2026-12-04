@@ -37,7 +37,7 @@ func TestTaskStreamSimulationAndSSE(t *testing.T) {
 	}
 
 	// Subscribe to SSE topic before starting background task.
-	ch, unsub := mod.broker.Subscribe(sid)
+	ch, unsub := mod.Broker().Subscribe(sid)
 	defer unsub()
 
 	startReq := httptest.NewRequest(http.MethodPost, "/_pulse/action/start_simulation", nil)

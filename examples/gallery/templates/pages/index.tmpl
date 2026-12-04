@@ -1,0 +1,55 @@
+{{define "head_extra"}}
+<style>
+  .gallery-hero {
+    background: linear-gradient(135deg, var(--pulse-accent-soft) 0%, var(--pulse-surface) 70%);
+    border: 1px solid var(--pulse-border);
+    border-radius: var(--pulse-radius);
+    padding: 1.75rem 2rem;
+    margin-bottom: 1.5rem;
+  }
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 1.15rem;
+  }
+  .gallery-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100%;
+    transition: border-color 150ms ease, transform 150ms ease;
+  }
+  .gallery-card:hover {
+    border-color: var(--pulse-accent);
+    transform: translateY(-2px);
+  }
+  .gallery-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0.75rem 0 1rem;
+  }
+</style>
+{{end}}
+
+{{define "content"}}
+<section class="gallery-hero">
+  <div class="columns is-vcentered mb-0">
+    <div class="column is-8">
+      <span class="pulse-pill mb-2">24 Live Examples · 1 Binary · 0 External Go Deps</span>
+      <h1 class="title is-3 mt-2 mb-2">Pulse Interactive Examples Gallery</h1>
+      <p class="is-size-6 has-text-grey mb-0">Explore every Pulse capability and extension live — from minimal reactive starters to OIDC PKCE auth, multi-replica CAS sessions, Prometheus telemetry, MCP AI tools, zero-JS SVG charts, and production business apps.</p>
+    </div>
+    <div class="column is-4">
+      <label class="pulse-control-label is-size-7">Instant Filter</label>
+      <input class="input is-small mt-1" type="search" name="q" value="{{.Inputs.q}}"
+        placeholder="Search OIDC, SSE, chart, RBAC, wizard, CAS…"
+        hx-post="/_pulse/input/q" hx-trigger="input changed delay:120ms" hx-swap="none">
+      <p class="is-size-7 has-text-grey mt-2">Every example also runs standalone via <code>go run ./examples/&lt;slug&gt;</code>.</p>
+    </div>
+  </div>
+</section>
+
+<div id="gallery_tabs" class="mb-4">{{template "gallery_tabs" .Outputs.gallery_tabs}}</div>
+<div id="gallery_grid">{{template "gallery_grid" .Outputs.gallery_grid}}</div>
+{{end}}
