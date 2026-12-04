@@ -370,3 +370,13 @@ jobs:
             GOPROXY="file://${PROXY_DIR},https://proxy.golang.org,direct" GOSUMDB=off go mod tidy
             GOPROXY="file://${PROXY_DIR},https://proxy.golang.org,direct" GOSUMDB=off go build -o ext-consumer .
           )
+
+  keycloak-saml-compose:
+    name: Keycloak SAML Broker Compose E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Keycloak SAML Compose Discovery, Provisioning & Login
+        run: ./deploy/keycloak/verify-saml-compose.sh
