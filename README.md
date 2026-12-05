@@ -12,7 +12,7 @@ Build fast, interactive web apps directly on top of your Go business logic — o
 
 Internal dashboards, ops consoles, calculators, and team microsites shouldn't wait on a separate frontend codebase, a throwaway API layer, or per-seat tool licenses. With Pulse, the engineers who already own your Go data and services ship interactive web apps directly — with live charts, role-based workflows, company SSO, and real-time updates streamed surgically over plain HTTP via HTMX `hx-swap-oob`.
 
-🚀 **Live Showcase (24 Interactive Apps):** [https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)  
+🚀 **Live Showcase (25 Interactive Apps):** [https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)  
 📖 **Documentation:** [https://megacoderkim.github.io/pulse/](https://megacoderkim.github.io/pulse/)
 
 ---
@@ -132,12 +132,12 @@ Every `pulse new` project also includes a production `Dockerfile`, `docker-compo
 
 ---
 
-## Explore All 24 Interactive Examples
+## Explore All 25 Interactive Examples
 
-Try all **24 live showcase apps** right now at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)**, or launch the unified **Examples Gallery Hub** locally — a single zero-dependency Go binary mounting every app under `/demos/<slug>/` with instant search, category tabs, Light/Dark mode, and manifest links:
+Try all **25 live showcase apps** right now at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)**, or launch the unified **Examples Gallery Hub** locally — a single zero-dependency Go binary mounting every app under `/demos/<slug>/` with instant search, category tabs, Light/Dark mode, and manifest links:
 
 ```bash
-# Browse all 24 live examples on http://localhost:8090
+# Browse all 25 live examples on http://localhost:8090
 go run ./examples/gallery
 # or: make gallery
 ```
@@ -147,7 +147,7 @@ go run ./examples/gallery
 | **Start Simple & Core** | 6 | `hello-histogram`, `reactive-lab` (diamond DAG + `Batch` + `Effect`), `inputs-cookbook` (all 5 types + 422 + `BookmarkURL`), `htmx-patterns`, `layouts-theming`, `composable-modules` |
 | **Platform Extensions** | 7 | `events-workspace` (`events.Bus`), `security-hardening` (`RateLimiter` 429 + CSP), `oidc-rbac-playground` (live loopback PKCE S256 + RS256 JWKS), `session-cas-replicas` (`CASStore`), `telemetry-monitor` (`/metrics` + SSE), `agent-mcp-workbench` (MCP + `AuditLog`), `http-webhook-connector` (REST retries + HMAC webhooks) |
 | **Real-World Business Apps** | 6 | `incident-console`, `expense-approvals` (RBAC + CSV), `support-desk` (ticketing + SSE), `inventory-invoicing` (CRUD + print invoice), `onboarding-wizard` (4-step validation), `multi-app` |
-| **Analytics & Visualization** | 5 | `charts-studio` (6 zero-JS SVG charts), `population`, `ab-test-simulator` (power calculator + `FanBand`), `csv-explorer` (multipart upload), `task-stream` (`reactive.Task[T]` + SSE) |
+| **Analytics & Visualization** | 6 | `charts-studio` (6 zero-JS SVG charts), `regional-revenue-map` (vendored Leaflet + OpenStreetMap pan/zoom), `population`, `ab-test-simulator` (power calculator + `FanBand`), `csv-explorer` (multipart upload), `task-stream` (`reactive.Task[T]` + SSE) |
 
 See the full [Examples Gallery](docs/examples/gallery.md) for standalone commands (`go run ./examples/<slug>`), ports, and Docker Compose profiles (`make examples` / `docker compose up --build`).
 

@@ -76,7 +76,7 @@ curl -fsS -b cookies.txt https://ops.example.com/ | grep "12.5%"
 
 ## Run the Classic 6 Repo Examples Locally with Docker Compose
 
-From the Pulse repository root (or launch all 24 showcase apps in one binary via `make gallery`):
+From the Pulse repository root (or launch all 25 showcase apps in one binary via `make gallery`):
 
 ```bash
 # Build and start the classic 6 zero-dependency example apps
@@ -163,9 +163,9 @@ fly deploy --remote-only --ha=false
 
 *(Using `auth/oidc` on Fly.io? Register `https://<your-app>.fly.dev/auth/callback` as an allowed redirect URI in your IdP and store `PULSE_OIDC_CLIENT_SECRET` via `fly secrets set`.)*
 
-### Option B: Deploy the 24-Example Gallery Showcase From Your Local Repo
+### Option B: Deploy the 25-Example Gallery Showcase From Your Local Repo
 
-To publish a live showcase of all **24 interactive Pulse examples** under your own Fly.io account **without committing your personal Fly app name, org, or secrets** to git:
+To publish a live showcase of all **25 interactive Pulse examples** under your own Fly.io account **without committing your personal Fly app name, org, or secrets** to git:
 
 1. Copy the generic env template to `.fly.local.env` (already ignored by `.gitignore` and `.dockerignore`):
 
@@ -187,7 +187,7 @@ What [`scripts/deploy-fly-gallery.sh`](https://github.com/MegacoderKim/pulse/blo
 
 - Renders [`deploy/fly/fly.gallery.example.toml`](https://github.com/MegacoderKim/pulse/blob/main/deploy/fly/fly.gallery.example.toml) into a temporary file deleted automatically on exit — zero personal Fly config is ever written to tracked files.
 - Creates the Fly app if it does not exist yet and stages a fresh 32-byte `PULSE_COOKIE_SECRET` in Fly Secrets automatically on first deploy.
-- Builds the root `Dockerfile` with `APP=./examples/gallery` using `--remote-only --ha=false` so exactly **1** 256 MB Machine hosts all 24 demos (no horizontal autoscaling on traffic; `auto_stop_machines = "suspend"` only toggles that single machine between suspended and running).
+- Builds the root `Dockerfile` with `APP=./examples/gallery` using `--remote-only --ha=false` so exactly **1** 256 MB Machine hosts all 25 demos (no horizontal autoscaling on traffic; `auto_stop_machines = "suspend"` only toggles that single machine between suspended and running).
 - Caps concurrent requests at Fly's edge via `[http_service.concurrency]` (`soft_limit = 40`, `hard_limit = 50`) so traffic bursts are shed before overloading the showcase VM.
 - Automatically configures the embedded OIDC Playground (`/demos/oidc-rbac-playground/`) for `https://<FLY_APP>.fly.dev` via Fly's injected `FLY_APP_NAME` (or set `PULSE_PUBLIC_ORIGIN` in `.fly.local.env` when attaching a custom domain).
 

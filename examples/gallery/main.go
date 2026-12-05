@@ -1,5 +1,5 @@
 // Command gallery launches the unified Pulse Examples Gallery Hub: a single
-// zero-dependency Go binary mounting all 24 interactive Pulse showcase
+// zero-dependency Go binary mounting all 25 interactive Pulse showcase
 // applications under /demos/<slug>/ with live category filtering, instant
 // search, Light/Dark mode, and manifest inspection links.
 package main
@@ -41,6 +41,7 @@ import (
 	wizarddemo "github.com/MegacoderKim/pulse/examples/onboarding-wizard/demo"
 	popdemo "github.com/MegacoderKim/pulse/examples/population/demo"
 	reactivedemo "github.com/MegacoderKim/pulse/examples/reactive-lab/demo"
+	mapdemo "github.com/MegacoderKim/pulse/examples/regional-revenue-map/demo"
 	secdemo "github.com/MegacoderKim/pulse/examples/security-hardening/demo"
 	casdemo "github.com/MegacoderKim/pulse/examples/session-cas-replicas/demo"
 	deskdemo "github.com/MegacoderKim/pulse/examples/support-desk/demo"
@@ -79,7 +80,7 @@ func incidentConsoleDemo() demokit.Demo {
 	}
 }
 
-// allDemos returns the ordered catalog of all 24 Pulse showcase applications.
+// allDemos returns the ordered catalog of all 25 Pulse showcase applications.
 func allDemos() []demokit.Demo {
 	return []demokit.Demo{
 		// Start Simple & Core Mechanics (6)
@@ -107,8 +108,9 @@ func allDemos() []demokit.Demo {
 		wizarddemo.Demo(),
 		multiappdemo.Demo(),
 
-		// Analytics & Data Visualization (5)
+		// Analytics & Data Visualization (6)
 		chartsdemo.Demo(),
+		mapdemo.Demo(),
 		popdemo.Demo(),
 		abdemo.Demo(),
 		csvdemo.Demo(),
@@ -179,7 +181,7 @@ func buildGallery(dataDir string, devMode bool) (http.Handler, *app.App, func() 
 	hubApp := app.New(app.Config{
 		Name:           "Pulse Examples Gallery",
 		Version:        "0.5.0",
-		Description:    "Interactive gallery portal hosting all 24 Pulse showcase applications in one binary.",
+		Description:    "Interactive gallery portal hosting all 25 Pulse showcase applications in one binary.",
 		Renderer:       renderer,
 		CookieCodec:    demokit.CookieCodec("gallery", ""),
 		DevMode:        devMode,
@@ -294,7 +296,7 @@ func main() {
 			displayURL = "http://localhost" + *addr
 		}
 		slog.Info("pulse gallery hub listening", "addr", *addr, "demos", len(allDemos()), "dev", *dev)
-		fmt.Printf("\nPulse Interactive Examples Gallery (24 live apps): %s\n\n", displayURL)
+		fmt.Printf("\nPulse Interactive Examples Gallery (25 live apps): %s\n\n", displayURL)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}

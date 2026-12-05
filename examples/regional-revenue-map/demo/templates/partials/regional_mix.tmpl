@@ -1,0 +1,57 @@
+{{define "regional_mix"}}
+<div class="columns">
+  <div class="column is-5">
+    <div class="pulse-card" style="height:100%;">
+      <div class="pulse-card-title mb-3">Regional ARR Share</div>
+      {{if gt .ActiveCount 0}}
+      {{.DonutSVG}}
+      {{else}}
+      <p class="is-size-7 has-text-grey">No markets match the active filters.</p>
+      {{end}}
+    </div>
+  </div>
+  <div class="column is-7">
+    <div class="pulse-card" style="height:100%;">
+      <div class="is-flex is-justify-content-space-between is-align-items-center mb-3">
+        <div class="pulse-card-title mb-0">Market Leaderboard</div>
+        <span class="pulse-pill pulse-pill-muted">Sorted by {{.MetricLabel}}</span>
+      </div>
+      {{if gt .ActiveCount 0}}
+      <div class="table-container mb-0" style="max-height: 290px; overflow-y: auto;">
+        <table class="table is-fullwidth is-narrow is-size-7 mb-0">
+          <thead>
+            <tr>
+              <th>Market</th>
+              <th class="has-text-right">Projected</th>
+              <th class="has-text-right">Net-New</th>
+              <th class="has-text-right">YoY</th>
+              <th class="has-text-right">NRR</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Markets}}
+            <tr class="pulse-market-row"
+              hx-post="{{$.BasePath}}/_pulse/input/selected_market"
+              hx-vals='{"selected_market":"{{.ID}}"}'
+              hx-swap="none">
+              <td>
+                <span class="pulse-legend-dot" style="background:{{.Color}};"></span>
+                <strong>{{.City}}</strong>
+                <span class="has-text-grey">({{.Region}})</span>
+              </td>
+              <td class="has-text-right has-text-weight-semibold">${{printf "%.2f" .ProjectedARRM}}M</td>
+              <td class="has-text-right {{if ge .NetNewARRM 0.0}}has-text-success{{else}}has-text-danger{{end}}">{{printf "%+.2f" .NetNewARRM}}M</td>
+              <td class="has-text-right">{{printf "%+.1f" .YoYGrowthPct}}%</td>
+              <td class="has-text-right">{{printf "%.0f" .NRRPct}}%</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <p class="is-size-7 has-text-grey">Lower the Min Projected ARR filter to display regional markets.</p>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}

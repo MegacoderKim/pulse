@@ -32,7 +32,7 @@ jobs:
       - name: Reactive Kernel Benchmark Smoke
         run: go test -run=^$ -bench=. -benchtime=200ms -benchmem ./reactive/...
 
-      - name: Build CLI, Gallery Hub & All 24 Examples (Linux + macOS Cross-Compile Check)
+      - name: Build CLI, Gallery Hub & All 25 Examples (Linux + macOS Cross-Compile Check)
         run: |
           go build ./cmd/pulse
           go build ./examples/gallery

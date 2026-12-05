@@ -1,4 +1,4 @@
-# Generic Fly.io template for the Pulse 24-Example Gallery Hub.
+# Generic Fly.io template for the Pulse 25-Example Gallery Hub.
 # Do NOT commit your personal Fly.io app name, org, or secrets into git.
 # Instead, copy deploy/fly/fly.local.env.example to .fly.local.env (gitignored)
 # and run: make deploy-fly

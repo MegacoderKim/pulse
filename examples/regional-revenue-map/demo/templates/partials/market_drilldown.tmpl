@@ -1,0 +1,73 @@
+{{define "market_drilldown"}}
+<div class="pulse-card">
+  {{if .HasSelection}}
+  <div class="is-flex is-justify-content-space-between is-align-items-center mb-3">
+    <div>
+      <span class="tag is-small is-rounded mb-1" style="background:{{.Selected.Color}};color:#fff;">{{.Selected.Region}}</span>
+      <div class="pulse-card-title mb-0">{{.Selected.City}}, {{.Selected.Country}}</div>
+    </div>
+    <button type="button" class="button is-small is-light"
+      hx-post="{{.BasePath}}/_pulse/input/selected_market" hx-vals='{"selected_market":"all"}' hx-swap="none">
+      Clear
+    </button>
+  </div>
+
+  <div class="columns is-mobile is-multiline mb-3">
+    <div class="column is-6 py-2">
+      <div class="is-size-7 has-text-grey">Projected ARR</div>
+      <div class="has-text-weight-bold is-size-5">${{printf "%.2f" .Selected.ProjectedARRM}}M</div>
+    </div>
+    <div class="column is-6 py-2">
+      <div class="is-size-7 has-text-grey">Net-New ARR</div>
+      <div class="has-text-weight-bold is-size-5 {{if ge .Selected.NetNewARRM 0.0}}has-text-success{{else}}has-text-danger{{end}}">{{printf "%+.2f" .Selected.NetNewARRM}}M</div>
+    </div>
+    <div class="column is-6 py-2">
+      <div class="is-size-7 has-text-grey">YoY Growth / NRR</div>
+      <div class="has-text-weight-semibold">{{printf "%+.1f" .Selected.YoYGrowthPct}}% · {{printf "%.0f" .Selected.NRRPct}}%</div>
+    </div>
+    <div class="column is-6 py-2">
+      <div class="is-size-7 has-text-grey">ARR / Sales Rep</div>
+      <div class="has-text-weight-semibold">${{printf "%.0f" .Selected.ARRPerRepK}}k ({{.Selected.SalesReps}} reps)</div>
+    </div>
+  </div>
+
+  <div class="is-size-7 has-text-grey mb-2">4-Quarter Projected ARR Ramp</div>
+  {{range .Quarters}}
+  <div class="mb-2">
+    <div class="is-flex is-justify-content-space-between is-size-7 mb-1">
+      <span class="has-text-weight-semibold">{{.Label}}</span>
+      <span>${{printf "%.2f" .ARRM}}M</span>
+    </div>
+    <div class="pulse-q-bar-track">
+      <div class="pulse-q-bar-fill" style="width: {{.PctBar}}%;"></div>
+    </div>
+  </div>
+  {{end}}
+
+  <p class="is-size-7 has-text-grey mt-3 mb-0">
+    Enterprise mix: <strong>{{.Selected.EnterpriseShare}}%</strong> · Customers: <strong>{{.Selected.Customers}}</strong>.
+    Notice selecting a market updates only this panel &amp; map halo (KPIs and Regional Mix are skipped).
+  </p>
+  {{else}}
+  <div class="pulse-card-title mb-2">Market Drill-Down</div>
+  <p class="is-size-7 has-text-grey mb-3">
+    Click any bubble on the Leaflet map — or any row in the leaderboard — to inspect that market's quarterly ARR ramp, NRR, and rep productivity.
+  </p>
+  {{if .HasTop}}
+  <div class="notification is-light p-3 mb-0">
+    <div class="is-size-7 has-text-grey">Top Visible Market ({{if eq .Region "all"}}Global{{else}}{{.Region}}{{end}})</div>
+    <div class="has-text-weight-bold mt-1">{{.TopMarket.City}}, {{.TopMarket.Country}} — ${{printf "%.2f" .TopMarket.ProjectedARRM}}M</div>
+    <div class="is-size-7 has-text-grey mb-2">{{printf "%+.1f" .TopMarket.YoYGrowthPct}}% YoY · {{.TopMarket.Customers}} customers</div>
+    <button type="button" class="button is-small is-link is-light"
+      hx-post="{{.BasePath}}/_pulse/input/selected_market" hx-vals='{"selected_market":"{{.TopMarket.ID}}"}' hx-swap="none">
+      Inspect {{.TopMarket.City}}
+    </button>
+  </div>
+  {{else}}
+  <div class="notification is-warning is-light p-3 mb-0 is-size-7">
+    No markets match the current minimum ARR filter. Lower the Min Projected ARR slider to see bubbles.
+  </div>
+  {{end}}
+  {{end}}
+</div>
+{{end}}
