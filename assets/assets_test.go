@@ -54,3 +54,22 @@ func TestHandlerCacheHeadersAndServing(t *testing.T) {
 		t.Fatalf("expected 404 for missing asset, got %d", rec404.Code)
 	}
 }
+
+func TestPulseCSSDarkModeTagAndButtonContrastRules(t *testing.T) {
+	data, err := fs.ReadFile(assets.StaticFS(), "pulse.css")
+	if err != nil {
+		t.Fatalf("read pulse.css: %v", err)
+	}
+	css := string(data)
+	for _, want := range []string{
+		"--bulma-light-light-invert-l:",
+		`html[data-theme="dark"] .tag.is-light`,
+		`html[data-theme="dark"] .button .tag.is-light`,
+		`html[data-theme="dark"] .notification.is-light`,
+		`html[data-theme="dark"] .button.is-primary.is-light`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("pulse.css missing dark-mode contrast rule %q", want)
+		}
+	}
+}
