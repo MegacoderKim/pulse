@@ -37,7 +37,7 @@ Before a PR can merge into `main`, GitHub enforces that the branch is **up to da
 
 | Check Name | Workflow | Ruleset Required | Scope |
 |---|---|---|---|
-| `Go Test, Race & Cross-Build` | `ci.yml` | Yes | `go vet`, `go test -race -cover ./...`, benchmark smoke, CLI/Gallery/all 24 examples + Linux & macOS cross-compile, `pulse new` & single-VM Docker smoke |
+| `Go Test, Race & Cross-Build` | `ci.yml` | Yes | `go vet`, `go test -race -cover ./...`, benchmark smoke, CLI/Gallery/all 25 examples + Linux & macOS cross-compile, `pulse new` & single-VM Docker smoke |
 | `MkDocs Strict Build` | `ci.yml` | Yes | `mkdocs build --strict` |
 | `Go Vulnerability Check (govulncheck)` | `security.yml` | Yes | Reachable Go vulnerability scan |
 | `Static Security Analysis (gosec)` | `security.yml` | Yes | Static security scan on all core framework packages |

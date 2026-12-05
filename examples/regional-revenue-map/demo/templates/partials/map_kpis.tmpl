@@ -1,0 +1,32 @@
+{{define "map_kpis"}}
+<div class="columns is-multiline">
+  <div class="column is-3">
+    <div class="pulse-card">
+      <div class="is-size-7 has-text-grey">Projected Annual ARR</div>
+      <div class="title is-4 mb-1 mt-1">${{printf "%.1f" .TotalProjARRM}}M</div>
+      <div class="is-size-7 has-text-grey">Baseline: ${{printf "%.1f" .TotalBaseARRM}}M</div>
+    </div>
+  </div>
+  <div class="column is-3">
+    <div class="pulse-card">
+      <div class="is-size-7 has-text-grey">Net-New ARR Delta</div>
+      <div class="title is-4 mb-1 mt-1 {{if ge .TotalNetNewARRM 0.0}}has-text-success{{else}}has-text-danger{{end}}">{{printf "%+.1f" .TotalNetNewARRM}}M</div>
+      <div class="is-size-7 has-text-grey">Growth {{printf "%+.0f" .GrowthBoost}}% · Price {{printf "%+.0f" .PriceLift}}%</div>
+    </div>
+  </div>
+  <div class="column is-3">
+    <div class="pulse-card">
+      <div class="is-size-7 has-text-grey">Weighted YoY / NRR</div>
+      <div class="title is-4 mb-1 mt-1">{{printf "%+.1f" .WeightedGrowth}}%</div>
+      <div class="is-size-7 has-text-grey">Weighted NRR: {{printf "%.0f" .WeightedNRR}}%</div>
+    </div>
+  </div>
+  <div class="column is-3">
+    <div class="pulse-card">
+      <div class="is-size-7 has-text-grey">Active Markets</div>
+      <div class="title is-4 mb-1 mt-1">{{.ActiveCount}} / {{.TotalMarkets}}</div>
+      <div class="is-size-7 has-text-grey">{{.TotalCustomers}} active customers</div>
+    </div>
+  </div>
+</div>
+{{end}}

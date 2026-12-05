@@ -44,7 +44,7 @@ Before pushing, run the exact checks that GitHub Actions enforces on your PR:
 go vet ./...
 go test -race -timeout=60s -count=1 ./...
 
-# 2. Verify CLI, Gallery Hub & all 24 examples compile cleanly
+# 2. Verify CLI, Gallery Hub & all 25 examples compile cleanly
 go build ./cmd/pulse ./examples/...
 
 # 3. Verify MkDocs documentation builds with zero warnings (if you touched docs/)
@@ -55,7 +55,7 @@ If you modified an example UI, templates, CSS/JS assets, or CSP headers, also ve
 
 ```bash
 make gallery
-# Opens all 24 showcase examples in one hub on http://localhost:8090
+# Opens all 25 showcase examples in one hub on http://localhost:8090
 # Or run the classic 6 examples on loopback ports 127.0.0.1:8080 through :8085:
 make examples
 ```
@@ -90,7 +90,7 @@ The `Protect main` ruleset enforces **strict status checks** (your branch must b
 
 | Check Name | Workflow | Ruleset Required | What It Verifies |
 |---|---|---|---|
-| `Go Test, Race & Cross-Build` | `.github/workflows/ci.yml` | Yes | `go vet`, `go test -race -cover ./...`, reactive benchmark smoke, CLI/Gallery/all 24 examples + Linux/macOS cross-builds, `pulse new` & single-VM Docker smoke |
+| `Go Test, Race & Cross-Build` | `.github/workflows/ci.yml` | Yes | `go vet`, `go test -race -cover ./...`, reactive benchmark smoke, CLI/Gallery/all 25 examples + Linux/macOS cross-builds, `pulse new` & single-VM Docker smoke |
 | `MkDocs Strict Build` | `.github/workflows/ci.yml` | Yes | `mkdocs build --strict` catches broken links, nav errors, or invalid Markdown |
 | `Go Vulnerability Check (govulncheck)` | `.github/workflows/security.yml` | Yes | Scans stdlib and packages for reachable Go CVEs |
 | `Static Security Analysis (gosec)` | `.github/workflows/security.yml` | Yes | Static security analysis across all core Pulse packages |

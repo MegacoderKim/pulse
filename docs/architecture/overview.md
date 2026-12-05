@@ -43,7 +43,7 @@ pulse/
 ├── agent/             # Read-only AI Agent policy, context compiler, and AuditLog
 ├── cmd/pulse/         # Developer CLI: pulse new, pulse dev, pulse inspect, pulse mcp, pulse version
 ├── adapters/postgres/ # Optional pgx/v5 submodule keeping root go.mod zero-dependency
-└── examples/          # Unified Gallery Hub + 24 race-tested showcase apps
+└── examples/          # Unified Gallery Hub + 25 race-tested showcase apps
 ```
 
 ## Key Decisions (ADR-001)

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestGalleryHubMountsAll24DemosAndFiltersReactively(t *testing.T) {
+func TestGalleryHubMountsAll25DemosAndFiltersReactively(t *testing.T) {
 	h, hubApp, cleanup, err := buildGallery(t.TempDir(), false)
 	if err != nil {
 		t.Fatalf("buildGallery failed: %v", err)
@@ -16,11 +16,11 @@ func TestGalleryHubMountsAll24DemosAndFiltersReactively(t *testing.T) {
 	defer func() { _ = cleanup() }()
 
 	demos := allDemos()
-	if len(demos) != 24 {
-		t.Fatalf("expected 24 registered demos, got %d", len(demos))
+	if len(demos) != 25 {
+		t.Fatalf("expected 25 registered demos, got %d", len(demos))
 	}
 
-	// 1. Gallery landing page renders all 24 cards.
+	// 1. Gallery landing page renders all 25 cards.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK {
@@ -53,7 +53,7 @@ func TestGalleryHubMountsAll24DemosAndFiltersReactively(t *testing.T) {
 		t.Fatalf("expected OIDC search match, got:\n%s", resQ.Fragments["gallery_grid"])
 	}
 
-	// 3. Every single one of the 24 mounted demos serves HTTP 200 OK with back-to-gallery navigation!
+	// 3. Every single one of the 25 mounted demos serves HTTP 200 OK with back-to-gallery navigation!
 	for _, d := range demos {
 		t.Run("mounted/"+d.Slug, func(t *testing.T) {
 			urlPath := "/demos/" + d.Slug + "/"

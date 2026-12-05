@@ -38,7 +38,7 @@ Product, ops, and data teams constantly need **live dashboards, approval console
 
 ## See It in Action
 
-Try all 24 live apps right now at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)**, explore the [Examples Gallery](../examples/gallery.md), or launch the entire showcase locally in one binary:
+Try all 25 live apps right now at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)**, explore the [Examples Gallery](../examples/gallery.md), or launch the entire showcase locally in one binary:
 
 ```bash
 make gallery

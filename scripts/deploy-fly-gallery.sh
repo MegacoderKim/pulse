@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploy the Pulse 24-Example Gallery Hub to your Fly.io account without
+# Deploy the Pulse 25-Example Gallery Hub to your Fly.io account without
 # storing personal Fly.io app names, orgs, or secrets in tracked git files.
 #
 # Usage:
@@ -140,7 +140,7 @@ if [ -n "${PULSE_PUBLIC_ORIGIN}" ]; then
   DEPLOY_ARGS+=(--env "PULSE_PUBLIC_ORIGIN=${PULSE_PUBLIC_ORIGIN}")
 fi
 
-echo "Deploying Pulse 24-Example Gallery Hub to Fly.io app '${FLY_APP}' (region: ${FLY_REGION}, ha: ${FLY_HA})..."
+echo "Deploying Pulse 25-Example Gallery Hub to Fly.io app '${FLY_APP}' (region: ${FLY_REGION}, ha: ${FLY_HA})..."
 "${FLY_BIN}" "${DEPLOY_ARGS[@]}"
 
 PUBLIC_URL="${PULSE_PUBLIC_ORIGIN:-https://${FLY_APP}.fly.dev}"

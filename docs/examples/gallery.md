@@ -1,18 +1,18 @@
 # Examples Gallery
 
-Pulse ships with **24 complete, race-tested example applications** plus an interactive **Unified Gallery Hub** (`examples/gallery`) that mounts every single example inside one zero-dependency Go binary — all with built-in **Light/Dark mode** and live `/_pulse/manifest` introspection.
+Pulse ships with **25 complete, race-tested example applications** plus an interactive **Unified Gallery Hub** (`examples/gallery`) that mounts every single example inside one zero-dependency Go binary — all with built-in **Light/Dark mode** and live `/_pulse/manifest` introspection.
 
-!!! tip "Try All 24 Examples Live in Your Browser"
-    Explore the hosted showcase at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)** — running all 24 interactive apps from a single ~10 MB container (wakes in ~1 second if idle).
+!!! tip "Try All 25 Examples Live in Your Browser"
+    Explore the hosted showcase at **[https://pulse-gallery.fly.dev](https://pulse-gallery.fly.dev)** — running all 25 interactive apps from a single ~10 MB container (wakes in ~1 second if idle).
 
-## Launch All 24 Examples in One Binary
+## Launch All 25 Examples in One Binary
 
 ```bash
 go run ./examples/gallery
 # or: make gallery
 ```
 
-Open **`http://localhost:8090`** to browse all 24 live apps by category, search by capability (`OIDC`, `SSE`, `CAS`, `chart`, `RBAC`, `wizard`), inspect live manifests, and launch any demo under `/demos/<slug>/`. Every example can also be run standalone via `go run ./examples/<slug>`.
+Open **`http://localhost:8090`** to browse all 25 live apps by category, search by capability (`OIDC`, `SSE`, `CAS`, `chart`, `map`, `RBAC`, `wizard`), inspect live manifests, and launch any demo under `/demos/<slug>/`. Every example can also be run standalone via `go run ./examples/<slug>`.
 
 ---
 
@@ -56,11 +56,12 @@ Open **`http://localhost:8090`** to browse all 24 live apps by category, search 
 
 ---
 
-## 4. Analytics & Data Visualization (5 Examples)
+## 4. Analytics & Data Visualization (6 Examples)
 
 | Example | Standalone Port | Run Standalone | Capabilities Showcased |
 |---|---:|---|---|
 | **Charts Studio** (`examples/charts-studio`) | `:8085` | `go run ./examples/charts-studio --dev` | All 6 zero-JS SVG charts (`Candlestick`, `FanBand`, `Heatmap`, `BubbleScatter`, `Waterfall`, `Donut`) across 3 disjoint reactive subgraphs |
+| **Regional Revenue & Growth Map** (`examples/regional-revenue-map`) | `:8126` | `go run ./examples/regional-revenue-map` | Interactive vendored Leaflet 1.9.4 + OpenStreetMap pan/zoom map with Light/Dark mode bridged via OOB JSON payload, scenario sliders, selective drill-down KPIs, `charts.Donut` |
 | **Population Projection** (`examples/population`) | `:8080` | `go run ./examples/population --dev` | 5 typed inputs, memoized `projection_model`, 8 selective OOB outputs, SVG comparison chart, live trace pill & DAG SVG |
 | **A/B Experiment & Power Simulator** (`examples/ab-test-simulator`) | `:8125` | `go run ./examples/ab-test-simulator` | Two-proportion statistical sample-size & runtime calculator with 12-week cumulative revenue uncertainty fan (`charts.FanBand`), `charts.Donut`, `BookmarkURL` |
 | **CSV Data Explorer** (`examples/csv-explorer`) | `:8082` | `go run ./examples/csv-explorer --dev` | Multipart `.csv` file upload Action (`MaxBodyBytes`), instant search/category/min-amount/sort filters, KPIs, progress bars, bookmarkable URL state |

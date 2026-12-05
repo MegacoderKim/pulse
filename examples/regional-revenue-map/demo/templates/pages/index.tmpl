@@ -1,0 +1,387 @@
+{{define "head_extra"}}
+<link rel="stylesheet" href="{{.BasePath}}/assets/leaflet.css">
+<script src="{{.BasePath}}/assets/leaflet.js"></script>
+<style>
+  .pulse-map-shell {
+    position: relative;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--pulse-border);
+    background: var(--pulse-surface-2, #f1f5f9);
+  }
+  #revenue-map-canvas {
+    width: 100%;
+    height: 430px;
+    z-index: 1;
+  }
+  .pulse-map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.85rem;
+    font-size: 0.78rem;
+  }
+  .pulse-legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    margin-right: 0.3rem;
+    vertical-align: middle;
+  }
+  .pulse-market-row {
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+  .pulse-market-row:hover {
+    background-color: rgba(79, 70, 229, 0.08);
+  }
+  .pulse-q-bar-track {
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.25);
+    overflow: hidden;
+  }
+  .pulse-q-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #4f46e5, #0d9488);
+  }
+  .leaflet-container {
+    font-family: inherit;
+    background: var(--pulse-surface-2, #e2e8f0);
+  }
+  /* Dark-mode basemap strictly on the tile pane so revenue bubbles keep true colors */
+  html[data-theme="dark"] .leaflet-tile-pane {
+    filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%) saturate(75%);
+  }
+  html[data-theme="dark"] .leaflet-container {
+    background: #0f172a;
+  }
+  html[data-theme="dark"] .leaflet-bar a {
+    background-color: #1e293b;
+    color: #e2e8f0;
+    border-color: #334155;
+  }
+  html[data-theme="dark"] .leaflet-bar a:hover {
+    background-color: #334155;
+  }
+  html[data-theme="dark"] .leaflet-control-attribution {
+    background: rgba(15, 23, 42, 0.85);
+    color: #94a3b8;
+  }
+  html[data-theme="dark"] .leaflet-control-attribution a {
+    color: #93c5fd;
+  }
+</style>
+{{end}}
+
+{{define "content"}}
+<div class="is-flex is-justify-content-space-between is-align-items-flex-end is-flex-wrap-wrap mb-5" style="gap: 0.75rem;">
+  <div>
+    <h1 class="title is-4 mb-1">Regional Revenue &amp; Growth Map</h1>
+    <p class="is-size-7 has-text-grey">
+      Interactive vendored <strong>Leaflet 1.9.4 + OpenStreetMap</strong> map bridged to Pulse's server-side reactive DAG.
+      Drag sliders to resize bubbles in place without recreating the map; click any bubble for selective OOB drill-down.
+    </p>
+  </div>
+  <div class="buttons are-small mb-0">
+    <button type="button" class="button is-light"
+      hx-post="{{.BasePath}}/_pulse/action/apply_preset" hx-vals='{"preset":"conservative"}' hx-swap="none">
+      Conservative
+    </button>
+    <button type="button" class="button is-info is-light"
+      hx-post="{{.BasePath}}/_pulse/action/apply_preset" hx-vals='{"preset":"base"}' hx-swap="none">
+      Base Plan
+    </button>
+    <button type="button" class="button is-primary is-light"
+      hx-post="{{.BasePath}}/_pulse/action/apply_preset" hx-vals='{"preset":"hypergrowth"}' hx-swap="none">
+      Hypergrowth
+    </button>
+  </div>
+</div>
+
+<div id="map_kpis" class="mb-4">{{template "map_kpis" .Outputs.map_kpis}}</div>
+
+<div class="columns">
+  <div class="column is-4">
+    <div class="pulse-card mb-4">
+      <div class="pulse-card-title mb-4">Scenario &amp; Map Filters</div>
+
+      <div class="pulse-control-group">
+        <label class="pulse-control-label" for="input-region">Region Focus (flies map)</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select id="input-region" name="region" hx-post="{{.BasePath}}/_pulse/input/region" hx-trigger="change" hx-swap="none">
+            <option value="all" {{if eq .Inputs.region "all"}}selected{{end}}>Global (All 4 Regions)</option>
+            <option value="Americas" {{if eq .Inputs.region "Americas"}}selected{{end}}>Americas</option>
+            <option value="EMEA" {{if eq .Inputs.region "EMEA"}}selected{{end}}>EMEA</option>
+            <option value="Africa" {{if eq .Inputs.region "Africa"}}selected{{end}}>Africa</option>
+            <option value="APAC" {{if eq .Inputs.region "APAC"}}selected{{end}}>APAC</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pulse-control-group">
+        <label class="pulse-control-label" for="input-metric">Bubble Sizing Metric</label>
+        <div class="select is-small is-fullwidth mt-1">
+          <select id="input-metric" name="metric" hx-post="{{.BasePath}}/_pulse/input/metric" hx-trigger="change" hx-swap="none">
+            <option value="projected_arr" {{if eq .Inputs.metric "projected_arr"}}selected{{end}}>Projected ARR ($M)</option>
+            <option value="yoy_growth" {{if eq .Inputs.metric "yoy_growth"}}selected{{end}}>YoY Growth Rate (%)</option>
+            <option value="net_new_arr" {{if eq .Inputs.metric "net_new_arr"}}selected{{end}}>Net-New ARR ($M)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="input-growth">Scenario Growth Boost</label>
+          <span id="val-growth_boost" class="pulse-control-value">{{printf "%+.0f" .Inputs.growth_boost}}%</span>
+        </div>
+        <input id="input-growth" class="pulse-range" type="range" name="growth_boost" min="-15" max="40" step="1" value="{{.Inputs.growth_boost}}"
+          hx-post="{{.BasePath}}/_pulse/input/growth_boost" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+
+      <div class="pulse-control-group">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="input-price">Pricing &amp; NRR Lift</label>
+          <span id="val-price_lift" class="pulse-control-value">{{printf "%+.0f" .Inputs.price_lift}}%</span>
+        </div>
+        <input id="input-price" class="pulse-range" type="range" name="price_lift" min="-10" max="25" step="1" value="{{.Inputs.price_lift}}"
+          hx-post="{{.BasePath}}/_pulse/input/price_lift" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+
+      <div class="pulse-control-group mb-0">
+        <div class="pulse-control-header">
+          <label class="pulse-control-label" for="input-min-arr">Min Projected ARR Filter</label>
+          <span id="val-min_arr" class="pulse-control-value">${{printf "%.1f" .Inputs.min_arr}}M</span>
+        </div>
+        <input id="input-min-arr" class="pulse-range" type="range" name="min_arr" min="0" max="15" step="0.5" value="{{.Inputs.min_arr}}"
+          hx-post="{{.BasePath}}/_pulse/input/min_arr" hx-trigger="input changed delay:80ms" hx-swap="none">
+      </div>
+    </div>
+
+    <div id="market_drilldown">{{template "market_drilldown" .Outputs.market_drilldown}}</div>
+  </div>
+
+  <div class="column is-8">
+    <div class="pulse-card mb-4">
+      <div class="is-flex is-justify-content-space-between is-align-items-center is-flex-wrap-wrap mb-3" style="gap: 0.5rem;">
+        <div class="pulse-card-title mb-0">Live Market Footprint</div>
+        <div class="is-flex is-align-items-center is-flex-wrap-wrap" style="gap: 0.75rem;">
+          <div class="pulse-map-legend">
+            <span><span class="pulse-legend-dot" style="background:#4f46e5;"></span>Americas</span>
+            <span><span class="pulse-legend-dot" style="background:#0d9488;"></span>EMEA</span>
+            <span><span class="pulse-legend-dot" style="background:#d97706;"></span>Africa</span>
+            <span><span class="pulse-legend-dot" style="background:#e11d48;"></span>APAC</span>
+          </div>
+          <button type="button" id="btn-fit-map" class="button is-small is-light">Fit View</button>
+        </div>
+      </div>
+
+      <div class="pulse-map-shell">
+        <div id="revenue-map-canvas" role="region" aria-label="Interactive regional revenue map"></div>
+      </div>
+
+      <div id="map_payload" hidden>{{template "map_payload" .Outputs.map_payload}}</div>
+    </div>
+
+    <div id="regional_mix">{{template "regional_mix" .Outputs.regional_mix}}</div>
+  </div>
+</div>
+{{end}}
+
+{{define "scripts_extra"}}
+<script nonce="{{.CSPNonce}}">
+(function() {
+  var basePath = {{.BasePath}};
+  var canvas = document.getElementById("revenue-map-canvas");
+  if (!canvas || typeof L === "undefined") return;
+
+  var map = L.map(canvas, {
+    center: [20, 12],
+    zoom: 2,
+    minZoom: 2,
+    maxZoom: 12,
+    worldCopyJump: true
+  });
+
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  var bubbleLayer = L.layerGroup().addTo(map);
+  var lastRegion = null;
+  var lastMarkers = [];
+
+  new MutationObserver(function() {
+    renderPayload(false);
+  }).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"]
+  });
+
+  function escapeHTML(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fitToMarkers(markers, animate) {
+    if (!markers || markers.length === 0) {
+      map.setView([20, 12], 2, { animate: !!animate });
+      return;
+    }
+    if (markers.length === 1) {
+      map.setView([markers[0].lat, markers[0].lng], 5, { animate: !!animate });
+      return;
+    }
+    var bounds = L.latLngBounds(markers.map(function(m) { return [m.lat, m.lng]; }));
+    if (animate) {
+      map.flyToBounds(bounds, { padding: [36, 36], maxZoom: 6, duration: 0.65 });
+    } else {
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 6 });
+    }
+  }
+
+  function syncControlsFromPayload(inputs) {
+    if (!inputs) return;
+    var rEl = document.getElementById("input-region");
+    if (rEl && rEl.value !== inputs.region) rEl.value = inputs.region;
+    var mEl = document.getElementById("input-metric");
+    if (mEl && mEl.value !== inputs.metric) mEl.value = inputs.metric;
+    var gEl = document.getElementById("input-growth");
+    if (gEl) {
+      gEl.value = inputs.growth_boost;
+      var gLbl = document.getElementById("val-growth_boost");
+      if (gLbl) gLbl.textContent = (inputs.growth_boost >= 0 ? "+" : "") + Number(inputs.growth_boost).toFixed(0) + "%";
+    }
+    var pEl = document.getElementById("input-price");
+    if (pEl) {
+      pEl.value = inputs.price_lift;
+      var pLbl = document.getElementById("val-price_lift");
+      if (pLbl) pLbl.textContent = (inputs.price_lift >= 0 ? "+" : "") + Number(inputs.price_lift).toFixed(0) + "%";
+    }
+    var aEl = document.getElementById("input-min-arr");
+    if (aEl) {
+      aEl.value = inputs.min_arr;
+      var aLbl = document.getElementById("val-min_arr");
+      if (aLbl) aLbl.textContent = "$" + Number(inputs.min_arr).toFixed(1) + "M";
+    }
+  }
+
+  function selectMarket(marketID) {
+    if (typeof htmx !== "undefined") {
+      htmx.ajax("POST", basePath + "/_pulse/input/selected_market", {
+        values: { selected_market: marketID },
+        swap: "none"
+      });
+    }
+  }
+
+  function renderPayload(shouldFlyOnRegionChange) {
+    var host = document.getElementById("map_payload");
+    if (!host) return;
+    var carrier = host.querySelector("[data-map]");
+    if (!carrier) return;
+
+    var data;
+    try {
+      data = JSON.parse(carrier.getAttribute("data-map"));
+    } catch (e) {
+      return;
+    }
+
+    syncControlsFromPayload(data.inputs);
+    bubbleLayer.clearLayers();
+    lastMarkers = data.markers || [];
+
+    lastMarkers.forEach(function(m) {
+      var isSelected = data.selected_market && data.selected_market === m.id;
+      if (isSelected) {
+        L.circleMarker([m.lat, m.lng], {
+          radius: m.radius + 7,
+          color: m.color,
+          weight: 2,
+          dashArray: "4 4",
+          fillColor: m.color,
+          fillOpacity: 0.14,
+          interactive: false
+        }).addTo(bubbleLayer);
+      }
+
+      var isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      var circle = L.circleMarker([m.lat, m.lng], {
+        radius: m.radius,
+        color: isSelected ? (isDark ? "#f8fafc" : "#0f172a") : "#ffffff",
+        weight: isSelected ? 2.5 : 1.5,
+        fillColor: m.color,
+        fillOpacity: isSelected ? 0.92 : 0.76
+      });
+
+      var tip =
+        "<strong>" + escapeHTML(m.city) + ", " + escapeHTML(m.country) + "</strong><br>" +
+        "Projected ARR: <strong>$" + m.projected_arr_m.toFixed(2) + "M</strong><br>" +
+        "YoY Growth: <strong>" + (m.yoy_growth_pct >= 0 ? "+" : "") + m.yoy_growth_pct.toFixed(1) + "%</strong> · NRR: " + m.nrr_pct.toFixed(0) + "%<br>" +
+        "Net-New: $" + m.net_new_arr_m.toFixed(2) + "M · " + m.customers + " customers<br>" +
+        "<em>Click bubble for drill-down</em>";
+
+      circle.bindTooltip(tip, { direction: "top", offset: [0, -Math.round(m.radius / 2)] });
+      circle.on("click", function() {
+        selectMarket(m.id);
+      });
+      circle.addTo(bubbleLayer);
+    });
+
+    var regionChanged = lastRegion !== null && lastRegion !== data.region;
+    if (lastRegion === null) {
+      fitToMarkers(lastMarkers, false);
+    } else if (shouldFlyOnRegionChange && regionChanged) {
+      fitToMarkers(lastMarkers, true);
+    }
+    lastRegion = data.region;
+  }
+
+  // Instant local slider badge feedback while debounced HTMX POST runs in background.
+  var growthInput = document.getElementById("input-growth");
+  if (growthInput) {
+    growthInput.addEventListener("input", function() {
+      var lbl = document.getElementById("val-growth_boost");
+      if (lbl) lbl.textContent = (Number(growthInput.value) >= 0 ? "+" : "") + Number(growthInput.value).toFixed(0) + "%";
+    });
+  }
+  var priceInput = document.getElementById("input-price");
+  if (priceInput) {
+    priceInput.addEventListener("input", function() {
+      var lbl = document.getElementById("val-price_lift");
+      if (lbl) lbl.textContent = (Number(priceInput.value) >= 0 ? "+" : "") + Number(priceInput.value).toFixed(0) + "%";
+    });
+  }
+  var arrInput = document.getElementById("input-min-arr");
+  if (arrInput) {
+    arrInput.addEventListener("input", function() {
+      var lbl = document.getElementById("val-min_arr");
+      if (lbl) lbl.textContent = "$" + Number(arrInput.value).toFixed(1) + "M";
+    });
+  }
+
+  var fitBtn = document.getElementById("btn-fit-map");
+  if (fitBtn) {
+    fitBtn.addEventListener("click", function() {
+      fitToMarkers(lastMarkers, true);
+    });
+  }
+
+  // Re-sync Leaflet layer whenever Pulse streams an updated #map_payload OOB fragment.
+  document.body.addEventListener("htmx:oobAfterSwap", function(evt) {
+    if (evt.detail && evt.detail.target && evt.detail.target.id === "map_payload") {
+      renderPayload(true);
+    }
+  });
+
+  renderPayload(false);
+})();
+</script>
+{{end}}
