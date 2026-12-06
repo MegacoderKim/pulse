@@ -116,6 +116,9 @@ Commands:
 
 Examples:
   pulse new my-dashboard
+  pulse new my-ops --template ops-console
+  pulse new my-forecast --template analytics
+  pulse new my-map --template map
   cd my-dashboard && go mod tidy && pulse dev --addr :8080
   pulse inspect --url http://localhost:8080 --format mermaid
   pulse mcp --url http://localhost:8080

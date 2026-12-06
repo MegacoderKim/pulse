@@ -10,7 +10,7 @@ go run ./cmd/pulse <command> [flags]
 
 ## `pulse new`
 
-Scaffolds a ready-to-run Pulse application with embedded templates, typed inputs, and HTMX OOB wiring.
+Scaffolds a ready-to-run Pulse application with embedded templates, typed inputs, HTMX OOB wiring, and single-VM Docker/Caddy packaging.
 
 ```bash
 pulse new my-dashboard
@@ -19,17 +19,35 @@ go mod tidy
 pulse dev --addr :8080
 ```
 
+Pick a focused starting architecture with `--template`:
+
+```bash
+pulse new incident-ops --template ops-console
+pulse new revenue-model --template analytics
+pulse new territory-map --template map
+```
+
 Full syntax:
 
 ```bash
-pulse new <app-name> [--module <go-module-path>] [--pulse-dir <local-pulse-repo>] [--pulse-version <vX.Y.Z>]
+pulse new <app-name> [--template starter|ops-console|analytics|map] [--module <go-module-path>] [--pulse-dir <local-pulse-repo>] [--pulse-version <vX.Y.Z>]
 ```
 
 | Flag | Description |
 |---|---|
+| `--template` | Starter template: `starter` (default), `ops-console`, `analytics`, or `map` |
 | `--module` | Custom Go module path (defaults to `<app-name>`) |
 | `--pulse-dir` | Adds a local `replace` directive in `go.mod` pointing to a local checkout of Pulse |
 | `--pulse-version` | Overrides the Pulse module version written to `go.mod` (defaults to the latest published release) |
+
+### Available Templates
+
+| Template | What It Scaffolds |
+|---|---|
+| `starter` | Minimal reactive compound-growth app with typed range sliders, OOB KPI cards, `/events` SSE, and single-VM packaging |
+| `ops-console` | Internal operations queue with multi-filter table, RBAC-guarded actions (`operator` create/ack, `admin` resolve), live SSE cross-session sync, audit feed, and local-dev role switcher |
+| `analytics` | Executive scenario dashboard with typed sliders, preset actions, bookmarkable URL state (`BookmarkURL`), and zero-JS SVG `charts.FanBand` + `charts.Donut` visualizations |
+| `map` | Interactive vendored Leaflet 1.9.4 + OpenStreetMap JS-Island synced over hidden OOB payloads (`window.PulseIsland.mount`), selective city drill-down, Dark Mode tile filter, and strict nonce CSP |
 
 Flags may be passed either before or after `<app-name>`.
 
