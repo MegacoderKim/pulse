@@ -54,4 +54,85 @@
       evt.detail.isError = false;
     }
   });
+
+  // JS-Island OOB Bridge: subscribe a client widget to a hidden Pulse OOB
+  // JSON carrier without destroying or recreating the widget's DOM container.
+  window.PulseIsland = {
+    mount: function (payloadID, onUpdate, opts) {
+      opts = opts || {};
+      var attr = opts.attr || "data-pulse-island";
+
+      function makeCtx(reason) {
+        return {
+          reason: reason,
+          isDark: document.documentElement.getAttribute("data-theme") === "dark",
+          postInput: function (basePath, name, value) {
+            if (typeof htmx === "undefined") return;
+            var bp = (basePath || "").replace(/\/+$/, "");
+            var vals = {};
+            vals[name] = value;
+            htmx.ajax("POST", bp + "/_pulse/input/" + encodeURIComponent(name), {
+              values: vals,
+              swap: "none"
+            });
+          },
+          postAction: function (basePath, name, values) {
+            if (typeof htmx === "undefined") return;
+            var bp = (basePath || "").replace(/\/+$/, "");
+            htmx.ajax("POST", bp + "/_pulse/action/" + encodeURIComponent(name), {
+              values: values || {},
+              swap: "none"
+            });
+          }
+        };
+      }
+
+      function readAndNotify(reason) {
+        var host = document.getElementById(payloadID);
+        if (!host) return;
+        var carrier = host.querySelector("[" + attr + "]");
+        if (!carrier) return;
+        var raw = carrier.getAttribute(attr);
+        if (!raw) return;
+        var parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (_) {
+          return;
+        }
+        onUpdate(parsed, makeCtx(reason));
+      }
+
+      var onSwap = function (evt) {
+        if (evt.detail && evt.detail.target && evt.detail.target.id === payloadID) {
+          readAndNotify("oob");
+        }
+      };
+      document.addEventListener("htmx:oobAfterSwap", onSwap);
+
+      var observer = null;
+      if (opts.watchTheme && typeof MutationObserver !== "undefined") {
+        observer = new MutationObserver(function () {
+          readAndNotify("theme");
+        });
+        observer.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ["data-theme"]
+        });
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", function () {
+          readAndNotify("init");
+        }, { once: true });
+      } else {
+        readAndNotify("init");
+      }
+
+      return function destroy() {
+        document.removeEventListener("htmx:oobAfterSwap", onSwap);
+        if (observer) observer.disconnect();
+      };
+    }
+  };
 })();
