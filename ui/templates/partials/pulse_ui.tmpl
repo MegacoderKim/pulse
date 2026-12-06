@@ -1,0 +1,171 @@
+{{define "ui_badge"}}<span class="{{.TagClass}}">{{.Text}}</span>{{end}}
+
+{{define "ui_kpi_strip"}}
+<div class="pulse-kpi-grid">
+  {{range .Items}}
+  <div class="pulse-kpi">
+    <div class="pulse-kpi-label">{{.Label}}</div>
+    <div class="{{.ValueClass}}">{{.Value}}</div>
+    {{if .Subtext}}<div class="pulse-kpi-sub">{{.Subtext}}</div>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{define "ui_slider"}}
+<div class="pulse-control-group">
+  <div class="pulse-control-header">
+    <label class="pulse-control-label" for="ui-slider-{{.Name}}">{{.Label}}</label>
+    <span class="pulse-control-value">{{.EffectiveDisplay}}</span>
+  </div>
+  <input id="ui-slider-{{.Name}}" class="pulse-range" type="range" name="{{.Name}}"
+    min="{{.Min}}" max="{{.Max}}" step="{{.EffectiveStep}}" value="{{.Value}}"
+    hx-post="{{.CleanBasePath}}/_pulse/input/{{.Name}}"
+    hx-trigger="input changed delay:{{.EffectiveDelayMS}}ms"
+    hx-swap="none">
+  {{if .ShowError}}<div id="error-{{.Name}}"></div>{{end}}
+</div>
+{{end}}
+
+{{define "ui_select"}}
+<div class="pulse-control-group">
+  {{if .Label}}<label class="pulse-control-label" for="ui-select-{{.Name}}">{{.Label}}</label>{{end}}
+  <div class="select is-small is-fullwidth mt-1">
+    <select id="ui-select-{{.Name}}" name="{{.Name}}"
+      hx-post="{{.CleanBasePath}}/_pulse/input/{{.Name}}"
+      hx-trigger="change"
+      hx-swap="none">
+      {{$cur := .Value}}
+      {{range .Options}}
+      <option value="{{.Value}}" {{if eq .Value $cur}}selected{{end}}>{{.Label}}</option>
+      {{end}}
+    </select>
+  </div>
+  {{if .ShowError}}<div id="error-{{.Name}}"></div>{{end}}
+</div>
+{{end}}
+
+{{define "ui_action_button"}}{{if .PostEndpoint}}<button type="button" class="{{.ButtonClass}}" hx-post="{{.PostEndpoint}}"{{if .Values}} hx-vals="{{.ValuesJSON}}"{{end}} hx-swap="none">{{.Label}}</button>{{else if .SafeHref}}<a class="{{.ButtonClass}}" href="{{.SafeHref}}">{{.Label}}</a>{{end}}{{end}}
+
+{{define "ui_filter_bar"}}
+{{$bp := .CleanBasePath}}
+<div class="pulse-card mb-4">
+  <div class="columns is-vcentered is-multiline mb-0">
+    {{if .SearchName}}
+    <div class="column is-4 py-1">
+      <label class="pulse-control-label is-size-7" for="ui-search-{{.SearchName}}">{{.EffectiveSearchLabel}}</label>
+      <input id="ui-search-{{.SearchName}}" class="input is-small mt-1" type="search"
+        name="{{.SearchName}}" value="{{.SearchValue}}" placeholder="{{.EffectiveSearchPlaceholder}}"
+        hx-post="{{$bp}}/_pulse/input/{{.SearchName}}"
+        hx-trigger="input changed delay:{{.EffectiveDelayMS}}ms"
+        hx-swap="none">
+    </div>
+    {{end}}
+    {{range .Selects}}
+    <div class="column is-3 py-1">
+      <label class="pulse-control-label is-size-7" for="ui-filter-{{.Name}}">{{.Label}}</label>
+      <div class="select is-small is-fullwidth mt-1">
+        <select id="ui-filter-{{.Name}}" name="{{.Name}}"
+          hx-post="{{if .BasePath}}{{.CleanBasePath}}{{else}}{{$bp}}{{end}}/_pulse/input/{{.Name}}"
+          hx-trigger="change"
+          hx-swap="none">
+          {{$val := .Value}}
+          {{range .Options}}
+          <option value="{{.Value}}" {{if eq .Value $val}}selected{{end}}>{{.Label}}</option>
+          {{end}}
+        </select>
+      </div>
+    </div>
+    {{end}}
+    {{if .Actions}}
+    <div class="column py-1 is-flex is-justify-content-flex-end is-align-items-flex-end">
+      <div class="buttons are-small mb-0">
+        {{range .Actions}}{{template "ui_action_button" .}}{{end}}
+      </div>
+    </div>
+    {{end}}
+  </div>
+</div>
+{{end}}
+
+{{define "ui_data_table"}}
+{{$dt := .}}
+{{$bp := .CleanBasePath}}
+<div class="pulse-card">
+  {{if or .Title .Subtitle .SafeExportURL (gt .TotalRows 0)}}
+  <div class="pulse-card-header">
+    <div>
+      {{if .Title}}<div class="pulse-card-title mb-0">{{.Title}}</div>{{end}}
+      {{if .Subtitle}}<p class="is-size-7 has-text-grey mt-1 mb-0">{{.Subtitle}}</p>{{end}}
+    </div>
+    <div class="is-flex is-align-items-center" style="gap: 0.5rem;">
+      {{if gt .TotalRows 0}}<span class="pulse-pill pulse-pill-muted">{{.TotalRows}} rows</span>{{end}}
+      {{if .SafeExportURL}}<a class="button is-small is-light" href="{{.SafeExportURL}}">{{.EffectiveExportLabel}}</a>{{end}}
+    </div>
+  </div>
+  {{end}}
+
+  {{if .Rows}}
+  <div class="table-container mb-0">
+    <table class="table is-fullwidth is-hoverable is-narrow pulse-table is-size-7 mb-0">
+      <thead>
+        <tr>
+          {{range .Columns}}
+          <th class="{{.AlignClass}}">
+            {{if .Sortable}}
+            <button type="button" class="button is-ghost is-small p-0" style="height:auto;color:inherit;text-decoration:none;font-weight:600;"
+              hx-post="{{$bp}}/_pulse/input/{{$dt.EffectiveSortInput}}"
+              hx-vals="{{$dt.NextSortValsJSON .Key}}"
+              hx-swap="none">
+              {{.Label}} {{$dt.SortIndicator .Key}}
+            </button>
+            {{else}}
+            {{.Label}}
+            {{end}}
+          </th>
+          {{end}}
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Rows}}
+        <tr{{if .HasRowClick}} style="cursor:pointer;" hx-post="{{$bp}}/_pulse/input/{{.SelectInput}}" hx-vals="{{.RowValsJSON}}" hx-swap="none"{{end}}>
+          {{range .Cells}}
+          <td class="{{.AlignClass}}">
+            {{if .Action}}
+              {{template "ui_action_button" .Action}}
+            {{else if .ShowBadge}}
+              <span class="{{.TagClass}}">{{.Text}}</span>
+            {{else if .Bold}}
+              <strong>{{.Text}}</strong>
+            {{else}}
+              {{.Text}}
+            {{end}}
+            {{if .Subtext}}<div class="is-size-7 has-text-grey">{{.Subtext}}</div>{{end}}
+          </td>
+          {{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+
+  {{if .HasPagination}}
+  <div class="is-flex is-justify-content-space-between is-align-items-center mt-3 pt-2" style="border-top: 1px solid var(--pulse-border);">
+    <span class="is-size-7 has-text-grey">Page <strong>{{.Page}}</strong> of <strong>{{.TotalPages}}</strong></span>
+    <div class="buttons are-small mb-0">
+      <button type="button" class="button is-light"{{if not .HasPrev}} disabled{{end}}
+        hx-post="{{$bp}}/_pulse/input/{{.EffectivePageInput}}"
+        hx-vals="{{.PrevPageValsJSON}}"
+        hx-swap="none">← Prev</button>
+      <button type="button" class="button is-light"{{if not .HasNext}} disabled{{end}}
+        hx-post="{{$bp}}/_pulse/input/{{.EffectivePageInput}}"
+        hx-vals="{{.NextPageValsJSON}}"
+        hx-swap="none">Next →</button>
+    </div>
+  </div>
+  {{end}}
+  {{else}}
+  <p class="is-size-7 has-text-grey mb-0">{{.EffectiveEmptyText}}</p>
+  {{end}}
+</div>
+{{end}}
