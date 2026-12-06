@@ -651,3 +651,207 @@ func TestRunNewSingleVMPackagingSessionPersistenceAndProxySSE(t *testing.T) {
 		t.Fatalf("session state 12.5%% did not restore after replacement: status=%d", afterResp.StatusCode)
 	}
 }
+
+func TestRunNewTemplatesBuildAndSmoke(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping template compilation smoke tests in -short mode")
+	}
+
+	if err := runNew([]string{"bad-tmpl-app", "--template", "unknown-kind"}); err == nil || !strings.Contains(err.Error(), "ops-console") {
+		t.Fatalf("expected invalid --template error listing valid templates, got %v", err)
+	}
+	if msg := formatNewNextStepsForTemplate("/tmp/ops", "ops", "ops-console"); !strings.Contains(msg, "(ops-console template)") {
+		t.Fatalf("expected template label in next steps, got %q", msg)
+	}
+
+	repoRoot, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	startApp := func(t *testing.T, appName, tmpl string) (string, *http.Client) {
+		t.Helper()
+		if err := runNew([]string{appName, "--template", tmpl, "--pulse-dir", repoRoot}); err != nil {
+			t.Fatalf("runNew(%s, %s): %v", appName, tmpl, err)
+		}
+		appDir := filepath.Join(tmp, appName)
+		binPath := filepath.Join(appDir, "app-bin")
+		buildCmd := exec.Command("go", "build", "-o", binPath, ".")
+		buildCmd.Dir = appDir
+		if out, err := buildCmd.CombinedOutput(); err != nil {
+			t.Fatalf("go build (%s) failed: %v\n%s", tmpl, err, string(out))
+		}
+
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		_ = ln.Close()
+
+		cmd := exec.Command(binPath, "--addr", addr)
+		cmd.Dir = appDir
+		cmd.Env = append(os.Environ(), "PULSE_DEV=0")
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("start %s: %v", tmpl, err)
+		}
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
+
+		baseURL := "http://" + addr
+		deadline := time.Now().Add(8 * time.Second)
+		for time.Now().Before(deadline) {
+			resp, err := http.Get(baseURL + "/healthz")
+			if err == nil && resp.StatusCode == http.StatusOK {
+				_ = resp.Body.Close()
+				jar, _ := cookiejar.New(nil)
+				return baseURL, &http.Client{Jar: jar, Timeout: 5 * time.Second}
+			}
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("%s server did not become healthy on %s", tmpl, baseURL)
+		return "", nil
+	}
+
+	assertCleanPage := func(t *testing.T, body, csp string) {
+		t.Helper()
+		if !strings.Contains(csp, "nonce-") {
+			t.Fatalf("expected nonce-based CSP, got %q", csp)
+		}
+		for _, forbidden := range []string{"onclick=", "onchange=", "oninput="} {
+			if strings.Contains(strings.ToLower(body), forbidden) {
+				t.Fatalf("generated HTML must not contain inline event handler %q", forbidden)
+			}
+		}
+	}
+
+	t.Run("ops-console", func(t *testing.T) {
+		baseURL, client := startApp(t, "ops-demo", "ops-console")
+		resp, err := client.Get(baseURL + "/")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /: err=%v status=%v", err, resp)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		body := string(raw)
+		assertCleanPage(t, body, resp.Header.Get("Content-Security-Policy"))
+		if !strings.Contains(body, "OPS-101") || !strings.Contains(body, "/_pulse/action/ack_item") {
+			t.Fatalf("expected ops queue table and ack_item action in ops-console page")
+		}
+
+		// RBAC check: viewer role is denied ack_item (403); operator succeeds; admin resolves.
+		postAction := func(action, role, form string) (int, string) {
+			req, _ := http.NewRequest(http.MethodPost, baseURL+"/_pulse/action/"+action, strings.NewReader(form))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("X-Pulse-Role", role)
+			r, err := client.Do(req)
+			if err != nil {
+				t.Fatalf("POST %s (%s): %v", action, role, err)
+			}
+			b, _ := io.ReadAll(r.Body)
+			_ = r.Body.Close()
+			return r.StatusCode, string(b)
+		}
+		if code, _ := postAction("ack_item", "viewer", "id=OPS-101"); code != http.StatusForbidden {
+			t.Fatalf("expected viewer ack_item -> 403, got %d", code)
+		}
+		if code, oob := postAction("ack_item", "operator", "id=OPS-101"); code != http.StatusOK || !strings.Contains(oob, "Acknowledged OPS-101") {
+			t.Fatalf("expected operator ack_item -> 200 with toast, got %d", code)
+		}
+		if code, _ := postAction("resolve_item", "operator", "id=OPS-101"); code != http.StatusForbidden {
+			t.Fatalf("expected operator resolve_item -> 403, got %d", code)
+		}
+		if code, oob := postAction("resolve_item", "admin", "id=OPS-101"); code != http.StatusOK || !strings.Contains(oob, "Resolved OPS-101") {
+			t.Fatalf("expected admin resolve_item -> 200 with toast, got %d", code)
+		}
+	})
+
+	t.Run("analytics", func(t *testing.T) {
+		baseURL, client := startApp(t, "analytics-demo", "analytics")
+		resp, err := client.Get(baseURL + "/")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /: err=%v status=%v", err, resp)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		body := string(raw)
+		assertCleanPage(t, body, resp.Header.Get("Content-Security-Policy"))
+		if !strings.Contains(body, `aria-label="Probabilistic forecast confidence band chart"`) ||
+			!strings.Contains(body, `aria-label="Donut breakdown chart"`) {
+			t.Fatalf("expected zero-JS SVG FanBand and Donut charts in analytics page")
+		}
+
+		req, _ := http.NewRequest(http.MethodPost, baseURL+"/_pulse/action/apply_preset", strings.NewReader("preset=upside"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		actResp, err := client.Do(req)
+		if err != nil || actResp.StatusCode != http.StatusOK {
+			t.Fatalf("apply_preset failed: err=%v resp=%v", err, actResp)
+		}
+		actRaw, _ := io.ReadAll(actResp.Body)
+		_ = actResp.Body.Close()
+		if !strings.Contains(string(actRaw), "Applied Upside plan") {
+			t.Fatalf("expected preset toast in OOB response, got:\n%s", string(actRaw))
+		}
+	})
+
+	t.Run("map", func(t *testing.T) {
+		baseURL, client := startApp(t, "map-demo", "map")
+		resp, err := client.Get(baseURL + "/")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /: err=%v status=%v", err, resp)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		body := string(raw)
+		csp := resp.Header.Get("Content-Security-Policy")
+		assertCleanPage(t, body, csp)
+		if !strings.Contains(csp, "https://tile.openstreetmap.org") {
+			t.Fatalf("expected OpenStreetMap img-src allowance in map CSP, got %q", csp)
+		}
+		if !strings.Contains(body, `id="map_payload"`) || !strings.Contains(body, "data-island=") {
+			t.Fatalf("expected hidden #map_payload data-island carrier in map page")
+		}
+
+		for _, asset := range []string{"/assets/leaflet.js", "/assets/leaflet.css"} {
+			aResp, err := client.Get(baseURL + asset)
+			if err != nil || aResp.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s failed: err=%v resp=%v", asset, err, aResp)
+			}
+			_ = aResp.Body.Close()
+		}
+
+		// Selective drill-down OOB swap when clicking Nairobi marker.
+		req, _ := http.NewRequest(http.MethodPost, baseURL+"/_pulse/input/selected_city", strings.NewReader("selected_city=nairobi"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		selResp, err := client.Do(req)
+		if err != nil || selResp.StatusCode != http.StatusOK {
+			t.Fatalf("select city failed: err=%v resp=%v", err, selResp)
+		}
+		selRaw, _ := io.ReadAll(selResp.Body)
+		_ = selResp.Body.Close()
+		selOOB := string(selRaw)
+		if !strings.Contains(selOOB, `id="city_drilldown"`) || !strings.Contains(selOOB, "Nairobi") {
+			t.Fatalf("expected Nairobi in city_drilldown OOB response, got:\n%s", selOOB)
+		}
+		if strings.Contains(selOOB, `id="map_kpis"`) {
+			t.Fatalf("selecting a city should NOT re-render unrelated map_kpis output")
+		}
+	})
+}
