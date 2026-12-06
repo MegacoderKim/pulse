@@ -62,7 +62,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	var a *app.App
 	a = app.New(app.Config{
 		Name:           "AI Agent & MCP Workbench",
-		Version:        "0.5.0",
+		Version:        "0.6.0",
 		Description:    "Interactive App.Manifest, CompileContext, Policy-gated MCP ToolRegistry, and AuditLog.",
 		BasePath:       basePath,
 		Renderer:       renderer,

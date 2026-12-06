@@ -151,7 +151,7 @@ func New(cfg Config) *App {
 		cfg.Name = "Pulse App"
 	}
 	if cfg.Version == "" {
-		cfg.Version = "0.5.0"
+		cfg.Version = "0.6.0"
 	}
 	if cfg.BasePath != "" {
 		cfg.BasePath = "/" + strings.Trim(cfg.BasePath, "/")

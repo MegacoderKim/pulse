@@ -112,7 +112,7 @@ func BuildApp(opts demokit.Options) (*app.App, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Pulse — CSV Data Explorer",
-		Version:        "0.5.0",
+		Version:        "0.6.0",
 		Description:    "Upload a CSV file or explore the sample revenue dataset with instant reactive search, filtering, sorting, and category bars.",
 		BasePath:       basePath,
 		Renderer:       renderer,

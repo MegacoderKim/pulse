@@ -155,7 +155,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Inventory & Invoice Portal",
-		Version:        "0.5.0",
+		Version:        "0.6.0",
 		Description:    "Product stock CRUD, low-stock alerts, reactive invoice builder, printable HTML invoice, and CSV export.",
 		BasePath:       basePath,
 		Renderer:       renderer,

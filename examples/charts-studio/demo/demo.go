@@ -196,7 +196,7 @@ func BuildApp(opts demokit.Options) (*app.App, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Pulse — Charts Studio",
-		Version:        "0.5.0",
+		Version:        "0.6.0",
 		Description:    "6 complex zero-JS server-rendered SVG charts (Candlestick+SMA+Volume, Forecast Fan Band, 7x24 Heatmap, OLS Bubble Scatter, Waterfall Bridge, Donut) with full Light/Dark theming and selective HTMX OOB invalidation.",
 		BasePath:       basePath,
 		Renderer:       renderer,
