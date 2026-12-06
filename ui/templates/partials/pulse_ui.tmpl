@@ -1,5 +1,7 @@
 {{define "ui_badge"}}<span class="{{.TagClass}}">{{.Text}}</span>{{end}}
 
+{{define "ui_island_payload"}}<span data-pulse-island="{{.JSON}}"></span>{{end}}
+
 {{define "ui_kpi_strip"}}
 <div class="pulse-kpi-grid">
   {{range .Items}}

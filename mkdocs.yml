@@ -71,6 +71,7 @@ nav:
       - Sessions & Scaling: guide/sessions.md
       - HTMX & Templates: guide/htmx-templates.md
       - UI Partials (ui/): guide/ui-components.md
+      - JS Islands Bridge: guide/js-islands.md
       - Charts & Dark Mode: guide/charts.md
       - Actions, Events, SSE & Auth: guide/actions-events-auth.md
       - OIDC Login & Roles: guide/oidc-auth.md

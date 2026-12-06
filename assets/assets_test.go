@@ -72,4 +72,12 @@ func TestPulseCSSDarkModeTagAndButtonContrastRules(t *testing.T) {
 			t.Fatalf("pulse.css missing dark-mode contrast rule %q", want)
 		}
 	}
+
+	jsData, err := fs.ReadFile(assets.StaticFS(), "pulse.js")
+	if err != nil {
+		t.Fatalf("read pulse.js: %v", err)
+	}
+	if !strings.Contains(string(jsData), "window.PulseIsland") {
+		t.Fatalf("pulse.js missing window.PulseIsland helper")
+	}
 }
