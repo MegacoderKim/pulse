@@ -137,7 +137,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "HTMX Patterns Cookbook",
-		Version:        "0.5.0",
+		Version:        "0.6.0",
 		Description:    "Cascading inputs, inline row editing, server modals, TriggerJSON toasts, and beforeend appends.",
 		BasePath:       basePath,
 		Renderer:       renderer,

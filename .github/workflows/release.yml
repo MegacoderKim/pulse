@@ -34,6 +34,8 @@ jobs:
               -ldflags="-s -w -X main.version=${GITHUB_REF_NAME#v} -X main.defaultModuleVersion=${GITHUB_REF_NAME}" \
               -o "dist/pulse_${GOOS}_${GOARCH}${EXT}" ./cmd/pulse
             CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags="-s -w" \
+              -o "dist/pulse-gallery_${GOOS}_${GOARCH}${EXT}" ./examples/gallery
+            CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags="-s -w" \
               -o "dist/pulse-population_${GOOS}_${GOARCH}${EXT}" ./examples/population
             CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags="-s -w" \
               -o "dist/pulse-incident-console_${GOOS}_${GOARCH}${EXT}" ./examples/incident-console

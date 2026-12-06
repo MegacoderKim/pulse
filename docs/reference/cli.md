@@ -67,4 +67,4 @@ pulse mcp [--url http://localhost:8080]
 
 ## `pulse version`
 
-Prints the installed Pulse CLI version (`pulse v0.5.0`).
+Prints the installed Pulse CLI version (`pulse v0.6.0`).

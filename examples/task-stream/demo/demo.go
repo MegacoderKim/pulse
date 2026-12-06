@@ -52,7 +52,7 @@ func BuildApp(opts demokit.Options, stepDelay time.Duration) (*app.App, *TaskStr
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Pulse — SSE Background Task Runner",
-		Version:        "0.5.0",
+		Version:        "0.6.0",
 		Description:    "Demonstrates non-blocking reactive.Task[T] Monte Carlo simulations with live SSE progress streaming and server Actions.",
 		BasePath:       basePath,
 		Renderer:       renderer,

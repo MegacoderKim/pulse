@@ -143,7 +143,7 @@ func BuildWithOrigin(opts demokit.Options, publicOrigin string) (*demokit.Instan
 
 	a := app.New(app.Config{
 		Name:           "OIDC & RBAC Playground",
-		Version:        "0.5.0",
+		Version:        "0.6.0",
 		Description:    "Live 3-legged auth/oidc PKCE S256 + JWKS RS256 login flow with role-gated actions and GroupRoleMap tester.",
 		BasePath:       basePath,
 		Renderer:       renderer,

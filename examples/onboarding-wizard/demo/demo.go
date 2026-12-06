@@ -93,7 +93,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Multi-Step Onboarding Wizard",
-		Version:        "0.5.0",
+		Version:        "0.6.0",
 		Description:    "4-step server-validated workspace onboarding flow with session survival.",
 		BasePath:       basePath,
 		Renderer:       renderer,
