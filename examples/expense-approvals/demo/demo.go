@@ -143,7 +143,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 
 	a := app.New(app.Config{
 		Name:        "Expense Approval Workflow",
-		Version:     "0.6.0",
+		Version:     "0.7.0",
 		Description: "Internal expense submission, RBAC manager approvals, Donut chart, audit feed, and CSV export.",
 		BasePath:    basePath,
 		Renderer:    renderer,

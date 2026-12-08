@@ -13,7 +13,7 @@ Pulse keeps its **core framework module (`go.mod`) 100% Go standard library**. D
 - **`adapters/postgres` (optional Go module):**
   - Imports `github.com/jackc/pgx/v5/stdlib` so the root `github.com/MegacoderKim/pulse` module stays zero-dependency.
   - Exposes `postgres.Open`, `postgres.OpenWithSchema`, `postgres.OpenIncidentStore`, and `postgres.OpenIncidentStoreWithSchema` plus a runnable `cmd/incident-console` binary.
-  - **Coordinated versioning:** `adapters/postgres/go.mod` targets the coordinated root release (`v0.6.0`) containing `examples/incident-console/store` and `console`. Always tag `v0.6.0` and `adapters/postgres/v0.6.0` together so downstream consumers resolve cleanly without `replace` directives (verified in CI).
+  - **Coordinated versioning:** `adapters/postgres/go.mod` targets the coordinated root release (`v0.7.0`) containing `examples/incident-console/store` and `console`. Always tag `v0.7.0` and `adapters/postgres/v0.7.0` together so downstream consumers resolve cleanly without `replace` directives (verified in CI).
 
 ---
 

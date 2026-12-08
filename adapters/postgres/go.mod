@@ -2,11 +2,11 @@ module github.com/MegacoderKim/pulse/adapters/postgres
 
 go 1.25.0
 
-// Coordinated with root module release v0.6.0 (which includes
+// Coordinated with root module release v0.7.0 (which includes
 // examples/incident-console/store and examples/incident-console/console).
-// Tag root v0.6.0 and adapters/postgres/v0.6.0 together when publishing.
+// Tag root v0.7.0 and adapters/postgres/v0.7.0 together when publishing.
 require (
-	github.com/MegacoderKim/pulse v0.6.0
+	github.com/MegacoderKim/pulse v0.7.0
 	github.com/jackc/pgx/v5 v5.13.0
 )
 

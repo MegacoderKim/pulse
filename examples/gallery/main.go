@@ -180,7 +180,7 @@ func buildGallery(dataDir string, devMode bool) (http.Handler, *app.App, func() 
 
 	hubApp := app.New(app.Config{
 		Name:           "Pulse Examples Gallery",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		Description:    "Interactive gallery portal hosting all 25 Pulse showcase applications in one binary.",
 		Renderer:       renderer,
 		CookieCodec:    demokit.CookieCodec("gallery", ""),

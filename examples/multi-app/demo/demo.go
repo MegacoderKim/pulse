@@ -80,7 +80,7 @@ func BuildSuite(opts demokit.Options) (http.Handler, func() error, error) {
 
 	pricingApp := app.New(app.Config{
 		Name:           "SaaS Pricing Estimator",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		BasePath:       suitePrefix + "/pricing",
 		IndexPage:      "pricing",
 		Renderer:       renderer,
@@ -123,7 +123,7 @@ func BuildSuite(opts demokit.Options) (http.Handler, func() error, error) {
 
 	capApp := app.New(app.Config{
 		Name:           "Cluster Capacity Planner",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		BasePath:       suitePrefix + "/capacity",
 		IndexPage:      "capacity",
 		Renderer:       renderer,

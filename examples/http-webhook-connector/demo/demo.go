@@ -184,7 +184,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "HTTP/JSON & Webhook Connector",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		Description:    "Stdlib net/http JSON connector with retries + HMAC-verified webhook receiver over SSE.",
 		BasePath:       basePath,
 		Renderer:       renderer,

@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| `v0.6.x` | Yes |
-| `< v0.6.0` | Upgrade to latest minor release |
+| `v0.7.x` | Yes |
+| `< v0.7.0` | Upgrade to latest minor release |
 
 ## Built-In Security Guarantees
 
