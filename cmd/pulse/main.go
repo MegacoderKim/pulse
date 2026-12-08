@@ -17,8 +17,8 @@ const (
 	// fallbackCLIVersion and fallbackModuleVersion keep local/development builds
 	// (where Go build info reports "(devel)" or a pseudo-version) pointed at the
 	// latest published module tag so `pulse new` works before a new tag ships.
-	fallbackCLIVersion    = "0.6.0"
-	fallbackModuleVersion = "v0.6.0"
+	fallbackCLIVersion    = "0.7.0"
+	fallbackModuleVersion = "v0.7.0"
 )
 
 // version and defaultModuleVersion may optionally be injected at release build
