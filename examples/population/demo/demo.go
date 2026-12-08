@@ -55,7 +55,7 @@ func BuildApp(opts demokit.Options) (*app.App, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Pulse — Population Projection",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		Description:    "Interactive demographic projection dashboard demonstrating Go-native reactive graphs, memoized computed models, and HTMX out-of-band partial updates.",
 		BasePath:       basePath,
 		IndexPage:      "index",

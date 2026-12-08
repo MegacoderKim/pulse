@@ -91,7 +91,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	// Build Primary Replica A (also serves the unified inspector UI).
 	a := app.New(app.Config{
 		Name:           "Multi-Replica Session CAS",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		Description:    "Shared FileStore + CASStore optimistic concurrency across two simulated replicas.",
 		BasePath:       basePath,
 		Renderer:       renderer,
@@ -104,7 +104,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	// Build Peer Replica B backed by the EXACT SAME FileStore and CookieCodec!
 	replicaB := app.New(app.Config{
 		Name:         "Replica B",
-		Version:      "0.6.0",
+		Version:      "0.7.0",
 		Renderer:     renderer,
 		SessionStore: sharedStore,
 		CookieCodec:  sharedCodec,

@@ -185,7 +185,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 
 	a := app.New(app.Config{
 		Name:            "Regional Revenue & Growth Map",
-		Version:         "0.6.0",
+		Version:         "0.7.0",
 		Description:     "Interactive vendored Leaflet + OpenStreetMap revenue map wired to Pulse's reactive DAG and selective OOB drill-down.",
 		BasePath:        basePath,
 		Renderer:        renderer,

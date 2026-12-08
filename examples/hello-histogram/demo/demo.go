@@ -99,7 +99,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Hello Histogram",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		Description:    "Minimal reactive starter: slider + selector driving a server-rendered SVG histogram.",
 		BasePath:       basePath,
 		Renderer:       renderer,

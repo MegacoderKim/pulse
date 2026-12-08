@@ -88,7 +88,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Layouts & Theming Gallery",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		Description:    "Switchable shells, CSS palettes, tabs, accordions, KPI cards, and custom template helpers.",
 		BasePath:       basePath,
 		Renderer:       renderer,

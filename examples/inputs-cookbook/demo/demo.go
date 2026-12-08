@@ -51,7 +51,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Inputs & Validation Cookbook",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		Description:    "All 5 typed inputs, server-side validation, batch submission, and BookmarkURL state.",
 		BasePath:       basePath,
 		Renderer:       renderer,

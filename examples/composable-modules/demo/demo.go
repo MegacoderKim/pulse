@@ -127,7 +127,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:           "Composable Namespaced Modules",
-		Version:        "0.6.0",
+		Version:        "0.7.0",
 		Description:    "Three independent instances of one reusable app.Module isolated via app.Namespace.",
 		BasePath:       basePath,
 		Renderer:       renderer,

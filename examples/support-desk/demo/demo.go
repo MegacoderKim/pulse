@@ -178,7 +178,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 
 	a := app.New(app.Config{
 		Name:        "Customer Support Helpdesk",
-		Version:     "0.6.0",
+		Version:     "0.7.0",
 		Description: "Multi-role helpdesk portal with SLA tracking, threaded replies, and live SSE broadcasts.",
 		BasePath:    basePath,
 		Renderer:    renderer,

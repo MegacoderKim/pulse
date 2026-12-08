@@ -114,7 +114,7 @@ func Build(opts demokit.Options) (*demokit.Instance, error) {
 	basePath := demokit.NormalizeBasePath(opts.BasePath)
 	a := app.New(app.Config{
 		Name:            "Security & Rate-Limit Inspector",
-		Version:         "0.6.0",
+		Version:         "0.7.0",
 		Description:     "Interactive security.RateLimiter, CSP nonces, and HeadersMiddleware inspector.",
 		BasePath:        basePath,
 		Renderer:        renderer,
